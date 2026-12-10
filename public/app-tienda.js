@@ -1,5 +1,6 @@
-// app.js - Versión completa actualizada (tienda) con solicitudes y registro - FUNCIONA EN INTERNET
-const API_URL = 'https://proveedor-api-salazar.onrender.com/api';
+
+// Esto detecta automáticamente la URL donde está alojada la página
+const API_URL = window.location.origin + '/api';
 let deferredPrompt;
 let isAuthenticated = false;
 let currentStore = null;
