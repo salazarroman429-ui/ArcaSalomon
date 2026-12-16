@@ -1,4 +1,4 @@
-// app-tienda.js - Tienda PWA Completa (Carrito acumulativo + Botón Atrás)
+// app-tienda.js - Tienda PWA Completa
 const API_URL = window.location.origin.includes('localhost') || window.location.origin.includes('127.0.0.1')
     ? 'http://localhost:3000/api'
     : window.location.origin + '/api';
@@ -9,6 +9,8 @@ let currentStore = null;
 let authHeaders = {};
 let cart = [];
 let allCentralProducts = [];
+let myWarehouseProducts = []; // Productos agrupados de Mi Almacén
+let mySales = [];             // Historial de ventas
 
 const loginContainer = document.getElementById('loginContainer');
 const dashboard = document.getElementById('dashboard');
@@ -62,6 +64,8 @@ logoutBtn.addEventListener('click', () => {
     currentStore = null;
     authHeaders = {};
     cart = [];
+    myWarehouseProducts = [];
+    mySales = [];
     dashboard.style.display = 'none';
     loginContainer.style.display = 'block';
     document.getElementById('loginPassword').value = '';
@@ -69,6 +73,7 @@ logoutBtn.addEventListener('click', () => {
     mainContent.innerHTML = '';
     localStorage.removeItem('tienda_credentials');
     localStorage.removeItem('tienda_cart');
+    localStorage.removeItem('tienda_sales_' + (currentStore?.id || ''));
 });
 
 // ========== CONEXIÓN ==========
@@ -98,7 +103,7 @@ function showError(element, message) {
 // ========== BOTÓN ATRÁS GLOBAL ==========
 function renderBackButton(targetAction = 'window.loadHomeView()', text = 'Volver') {
     return `
-        <button class="btn-back" onclick="${targetAction}" style="margin-bottom: 15px;">
+        <button class="btn-back" onclick="${targetAction}">
             <i class="fas fa-arrow-left"></i> ${text}
         </button>
     `;
@@ -136,6 +141,12 @@ function loadHomeView() {
                 <p>Pedidos y estados</p>
                 <div class="card-badge" id="solicitudesBadge">Ver</div>
             </div>
+            <div class="grid-card" onclick="window.loadVentasView()">
+                <i class="fas fa-cash-register"></i>
+                <h3>Ventas</h3>
+                <p>Registrar ventas de tu almacén</p>
+                <div class="card-badge" id="ventasBadge">Ver</div>
+            </div>
             <div class="grid-card" onclick="window.loadRegistroView()">
                 <i class="fas fa-history"></i>
                 <h3>Registro de Actividades</h3>
@@ -147,12 +158,13 @@ function loadHomeView() {
     updateCentralBadge();
     updateMiAlmacenBadge();
     updateSolicitudesBadge();
+    updateVentasBadge();
     updateRegistroBadge();
 }
 
 window.loadHomeView = loadHomeView;
 
-// ========== MI ALMACÉN ==========
+// ========== MI ALMACÉN (COMPACTO Y AGRUPADO) ==========
 window.loadMiAlmacenView = async function() {
     breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Mi Almacén</span>`;
     mainContent.innerHTML = `
@@ -168,7 +180,7 @@ window.loadMiAlmacenView = async function() {
         <div class="filters" style="margin-bottom:20px;">
             <input type="text" id="searchInputMiAlmacen" placeholder="Buscar en mi almacén..." style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;">
         </div>
-        <div class="products-grid" id="miAlmacenGrid"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
+        <div class="warehouse-grid" id="miAlmacenGrid"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
     `;
     await loadMiAlmacenProducts();
     setTimeout(() => {
@@ -253,6 +265,184 @@ window.loadRegistroView = async function() {
     await loadRegistroActividades();
 };
 
+// ========== NUEVO: VENTAS ==========
+window.loadVentasView = async function() {
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Ventas</span>`;
+    mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
+        <div class="section-header">
+            <h2><i class="fas fa-cash-register"></i> Ventas</h2>
+            <div class="header-actions">
+                <button class="btn-primary" onclick="window.loadVentasView()" style="width:auto;padding:10px 20px;">
+                    <i class="fas fa-sync-alt"></i> Actualizar
+                </button>
+            </div>
+        </div>
+        <div class="sales-container">
+            <div class="sales-form-card">
+                <h3><i class="fas fa-plus-circle"></i> Registrar Nueva Venta</h3>
+                <div class="form-group">
+                    <label>Producto de Mi Almacén</label>
+                    <select id="saleProductSelect" style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;">
+                        <option value="">Cargando productos...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Cantidad a Vender</label>
+                    <input type="number" id="saleQuantity" min="1" value="1" style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;">
+                </div>
+                <div class="form-group">
+                    <label>Nota / Cliente (Opcional)</label>
+                    <input type="text" id="saleNote" placeholder="Ej: Venta mostrador..." style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;">
+                </div>
+                <button class="btn-primary" onclick="window.registerSale()" style="width:100%;background:#10b981;">
+                    <i class="fas fa-check"></i> Registrar Venta
+                </button>
+            </div>
+            <div class="sales-history-card">
+                <h3><i class="fas fa-receipt"></i> Historial de Ventas</h3>
+                <div id="salesHistoryContainer"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
+            </div>
+        </div>
+    `;
+    await loadVentasData();
+};
+
+async function loadVentasData() {
+    await loadMiAlmacenProducts(true);
+    await populateSaleProductsSelect();
+    loadSalesHistory();
+}
+
+async function populateSaleProductsSelect() {
+    const select = document.getElementById('saleProductSelect');
+    if (!select) return;
+
+    if (myWarehouseProducts.length === 0) {
+        select.innerHTML = `<option value="">No hay productos en tu almacén</option>`;
+        return;
+    }
+
+    select.innerHTML = `<option value="">-- Selecciona un producto --</option>` +
+        myWarehouseProducts.map(p => `<option value="${p.id}" data-stock="${p.stockTotal}" data-price="${p.precio}">${p.nombre} (Stock: ${p.stockTotal} ${p.unidad || 'u'} - $${(p.precio || 0).toFixed(2)})</option>`).join('');
+}
+
+window.registerSale = async function() {
+    const select = document.getElementById('saleProductSelect');
+    const productId = select ? select.value : '';
+    const quantity = parseInt(document.getElementById('saleQuantity').value) || 0;
+    const note = (document.getElementById('saleNote').value || '').trim();
+
+    if (!productId || quantity < 1) {
+        return alert('Selecciona un producto y una cantidad válida');
+    }
+
+    const product = myWarehouseProducts.find(p => String(p.id) === String(productId));
+    if (!product) return alert('Producto no encontrado');
+
+    if (quantity > product.stockTotal) {
+        return alert(`Stock insuficiente. Disponible: ${product.stockTotal} ${product.unidad || 'u'}`);
+    }
+
+    // Registrar venta en historial local (persistente por tienda)
+    const sale = {
+        id: Date.now(),
+        productoId: product.id,
+        nombre: product.nombre,
+        precio: product.precio || 0,
+        cantidad: quantity,
+        unidad: product.unidad || 'unidad',
+        total: (product.precio || 0) * quantity,
+        nota: note,
+        fecha: new Date().toISOString()
+    };
+
+    mySales.push(sale);
+    saveSalesToStorage();
+
+    // Descontar del stock local de mi almacén (persistente en localStorage)
+    product.stockTotal = Math.max(0, product.stockTotal - quantity);
+    saveWarehouseStockToStorage();
+
+    // Refrescar vistas
+    await loadMiAlmacenProducts(true);
+    await populateSaleProductsSelect();
+    loadSalesHistory();
+    updateMiAlmacenBadge(myWarehouseProducts.length);
+    updateVentasBadge(mySales.length);
+
+    alert(`Venta registrada: ${quantity} ${sale.unidad} de ${sale.nombre} por $${sale.total.toFixed(2)}`);
+    document.getElementById('saleNote').value = '';
+    document.getElementById('saleQuantity').value = 1;
+};
+
+function saveSalesToStorage() {
+    if (!currentStore) return;
+    localStorage.setItem('tienda_sales_' + currentStore.id, JSON.stringify(mySales));
+}
+
+function loadSalesFromStorage() {
+    if (!currentStore) return;
+    const saved = localStorage.getItem('tienda_sales_' + currentStore.id);
+    if (saved) {
+        try { mySales = JSON.parse(saved); } catch (e) { mySales = []; }
+    } else {
+        mySales = [];
+    }
+}
+
+function saveWarehouseStockToStorage() {
+    if (!currentStore) return;
+    const stockMap = {};
+    myWarehouseProducts.forEach(p => {
+        stockMap[p.id] = p.stockTotal;
+    });
+    localStorage.setItem('tienda_warehouse_stock_' + currentStore.id, JSON.stringify(stockMap));
+}
+
+function applyWarehouseStockFromStorage() {
+    if (!currentStore) return;
+    const saved = localStorage.getItem('tienda_warehouse_stock_' + currentStore.id);
+    if (!saved) return;
+    try {
+        const stockMap = JSON.parse(saved);
+        myWarehouseProducts.forEach(p => {
+            if (stockMap[p.id] !== undefined) {
+                p.stockTotal = stockMap[p.id];
+            }
+        });
+    } catch (e) {}
+}
+
+function loadSalesHistory() {
+    const container = document.getElementById('salesHistoryContainer');
+    if (!container) return;
+
+    if (!mySales || mySales.length === 0) {
+        container.innerHTML = `<div class="empty-state"><i class="fas fa-receipt"></i><h3>Sin ventas registradas</h3><p>Registra tu primera venta usando el formulario.</p></div>`;
+        return;
+    }
+
+    const sorted = [...mySales].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+    container.innerHTML = `
+        <div class="sales-list">
+            ${sorted.map(s => `
+                <div class="sale-item">
+                    <div class="sale-item-info">
+                        <strong>${s.nombre}</strong>
+                        <span>${s.cantidad} ${s.unidad} • $${(s.precio || 0).toFixed(2)} c/u</span>
+                        ${s.nota ? `<span class="sale-note">${s.nota}</span>` : ''}
+                    </div>
+                    <div class="sale-item-right">
+                        <div class="sale-total">$${s.total.toFixed(2)}</div>
+                        <div class="sale-date">${new Date(s.fecha).toLocaleString()}</div>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
 // ========== CARGA DE PRODUCTOS ==========
 async function loadProducts() {
     if (!isAuthenticated) return;
@@ -309,14 +499,13 @@ function displayProducts(productos) {
     }).join('');
 }
 
-// ========== CARRITO ACUMULATIVO CORREGIDO ==========
+// ========== CARRITO ACUMULATIVO ==========
 window.agregarASolicitud = function(productId, productName, precio, unidad, categoria) {
     const input = document.getElementById(`qty-${productId}`);
     const quantityToAdd = input ? parseInt(input.value) || 1 : 1;
     const existingIndex = cart.findIndex(item => String(item.id) === String(productId));
 
     if (existingIndex > -1) {
-        // SUMAR al existente en vez de sustituir
         const nuevaCantidad = cart[existingIndex].cantidad + quantityToAdd;
         cart[existingIndex].cantidad = nuevaCantidad;
         cart[existingIndex].subtotal = cart[existingIndex].precio * nuevaCantidad;
@@ -537,38 +726,82 @@ function displayMisSolicitudes(solicitudes) {
     }).join('') + `</div>`;
 }
 
-// ========== MI ALMACÉN ==========
-async function loadMiAlmacenProducts() {
+// ========== MI ALMACÉN (AGRUPADO POR PRODUCTO) ==========
+async function loadMiAlmacenProducts(silent = false) {
     try {
         const response = await fetch(`${API_URL}/tienda/${currentStore.id}/productos-aprobados`);
         const productos = await response.json();
-        displayMiAlmacenProducts(productos);
-        updateMiAlmacenBadge(productos.length);
+
+        // AGRUPAR por ID de producto: si ya existe, sumar cantidadAprobada
+        const map = new Map();
+        (productos || []).forEach(p => {
+            const key = String(p.id);
+            if (!map.has(key)) {
+                map.set(key, {
+                    id: p.id,
+                    nombre: p.nombre,
+                    descripcion: p.descripcion || '',
+                    precio: parseFloat(p.precio) || 0,
+                    unidad: p.unidad || 'unidad',
+                    categoria: p.categoria || 'otros',
+                    stockTotal: 0,
+                    fechaAprobacion: p.fechaAprobacion,
+                    icono: getCategoryIcon(p.categoria)
+                });
+            }
+            const existing = map.get(key);
+            existing.stockTotal += parseInt(p.cantidadAprobada) || 0;
+            // Mantener la fecha más reciente
+            if (p.fechaAprobacion && (!existing.fechaAprobacion || new Date(p.fechaAprobacion) > new Date(existing.fechaAprobacion))) {
+                existing.fechaAprobacion = p.fechaAprobacion;
+            }
+        });
+
+        myWarehouseProducts = Array.from(map.values());
+
+        // Aplicar stock local (ventas registradas) si existe
+        applyWarehouseStockFromStorage();
+
+        if (!silent) {
+            displayMiAlmacenProducts(myWarehouseProducts);
+            updateMiAlmacenBadge(myWarehouseProducts.length);
+        } else {
+            // Solo refrescar sin redibujar si es silencioso (para ventas)
+            updateMiAlmacenBadge(myWarehouseProducts.length);
+        }
     } catch (error) {
-        document.getElementById('miAlmacenGrid').innerHTML = `<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Error cargando almacén</h3></div>`;
+        if (!silent) {
+            document.getElementById('miAlmacenGrid').innerHTML = `<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Error cargando almacén</h3></div>`;
+        }
     }
 }
 
+// Vista compacta de Mi Almacén
 function displayMiAlmacenProducts(productos) {
     const container = document.getElementById('miAlmacenGrid');
+    if (!container) return;
+
     if (!productos || productos.length === 0) {
         container.innerHTML = `<div class="empty-state"><i class="fas fa-warehouse"></i><h3>Tu almacén está vacío</h3><p>Solicita productos o espera un envío del proveedor.</p></div>`;
         return;
     }
-    container.innerHTML = productos.map(p => `
-        <div class="product-card" data-name="${(p.nombre||'').toLowerCase()}" data-category="${p.categoria||''}">
-            <div class="product-category">${getCategoryName(p.categoria)}</div>
-            <div class="product-header">
-                <div class="product-name">${p.nombre}</div>
-                <div class="product-price">$${(p.precio||0).toFixed(2)}</div>
+
+    container.innerHTML = productos.map(p => {
+        const stock = p.stockTotal || 0;
+        const stockClass = stock < 5 ? 'stock-low' : stock < 10 ? 'stock-medium' : 'stock-high';
+        return `
+            <div class="warehouse-card" data-name="${(p.nombre||'').toLowerCase()}" data-category="${p.categoria||''}">
+                <div class="warehouse-icon">
+                    <i class="fas ${p.icono || 'fa-box'}"></i>
+                </div>
+                <div class="warehouse-name">${p.nombre}</div>
+                <div class="warehouse-price">$${(p.precio || 0).toFixed(2)}</div>
+                <div class="warehouse-stock ${stockClass}">
+                    <i class="fas fa-cube"></i> ${stock} ${p.unidad || 'u'}
+                </div>
             </div>
-            <div class="product-description">${p.descripcion || ''}</div>
-            <div class="product-meta">
-                <span class="approved-badge"><i class="fas fa-check-circle"></i> Recibido: ${p.cantidadAprobada} ${p.unidad||'u'}</span>
-                <span><i class="fas fa-calendar"></i> ${p.fechaAprobacion ? new Date(p.fechaAprobacion).toLocaleDateString() : ''}</span>
-            </div>
-        </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
 // ========== REGISTRO ACTIVIDADES ==========
@@ -609,7 +842,7 @@ function displayRegistroActividades(actividades) {
 // ========== FILTROS ==========
 function filterProducts(searchTerm, category) {
     const term = (searchTerm || '').toLowerCase().trim();
-    document.querySelectorAll('.product-card').forEach(card => {
+    document.querySelectorAll('#productsGrid .product-card').forEach(card => {
         const name = card.getAttribute('data-name') || '';
         const cat = card.getAttribute('data-category') || '';
         card.style.display = ((term === '' || name.includes(term)) && (category === '' || cat.includes(category.toLowerCase()))) ? 'block' : 'none';
@@ -618,7 +851,7 @@ function filterProducts(searchTerm, category) {
 
 function filterMiAlmacenProducts(searchTerm) {
     const term = (searchTerm || '').toLowerCase().trim();
-    document.querySelectorAll('#miAlmacenGrid .product-card').forEach(card => {
+    document.querySelectorAll('#miAlmacenGrid .warehouse-card').forEach(card => {
         const name = card.getAttribute('data-name') || '';
         card.style.display = (term === '' || name.includes(term)) ? 'block' : 'none';
     });
@@ -630,6 +863,16 @@ function getCategoryName(cat) {
     return map[cat] || 'Otros';
 }
 
+function getCategoryIcon(cat) {
+    const map = {
+        confituras: 'fa-cookie-bite',
+        alimentos: 'fa-utensils',
+        utiles: 'fa-home',
+        otros: 'fa-box'
+    };
+    return map[cat] || 'fa-box';
+}
+
 async function updateCentralBadge(count) {
     if (count === undefined) {
         try { const r = await fetch(`${API_URL}/tienda/productos`); if (r.ok) count = (await r.json()).length; } catch(e){}
@@ -637,13 +880,22 @@ async function updateCentralBadge(count) {
     const b = document.getElementById('centralBadge');
     if (b) b.textContent = `${count || 0} productos`;
 }
+
 async function updateMiAlmacenBadge(count) {
     if (count === undefined && currentStore) {
-        try { const r = await fetch(`${API_URL}/tienda/${currentStore.id}/productos-aprobados`); if (r.ok) count = (await r.json()).length; } catch(e){}
+        try {
+            const r = await fetch(`${API_URL}/tienda/${currentStore.id}/productos-aprobados`);
+            if (r.ok) {
+                const productos = await r.json();
+                const uniqueIds = new Set((productos || []).map(p => String(p.id)));
+                count = uniqueIds.size;
+            }
+        } catch(e){}
     }
     const b = document.getElementById('miAlmacenBadge');
     if (b) b.textContent = `${count || 0} productos`;
 }
+
 async function updateSolicitudesBadge(count) {
     if (count === undefined && currentStore) {
         try { const r = await fetch(`${API_URL}/tienda/${currentStore.id}/solicitudes`); if (r.ok) count = (await r.json()).length; } catch(e){}
@@ -651,6 +903,16 @@ async function updateSolicitudesBadge(count) {
     const b = document.getElementById('solicitudesBadge');
     if (b) b.textContent = `${count || 0} solicitudes`;
 }
+
+async function updateVentasBadge(count) {
+    if (count === undefined) {
+        loadSalesFromStorage();
+        count = mySales.length;
+    }
+    const b = document.getElementById('ventasBadge');
+    if (b) b.textContent = `${count || 0} ventas`;
+}
+
 async function updateRegistroBadge(count) {
     if (count === undefined && currentStore) {
         try { const r = await fetch(`${API_URL}/tienda/${currentStore.id}/registro-actividades`); if (r.ok) count = (await r.json()).length; } catch(e){}
@@ -698,7 +960,12 @@ function startPeriodicUpdates() {
         await checkConnection();
         const active = document.querySelector('.breadcrumb-item.active')?.textContent;
         if (active === 'Almacén Central') await loadProducts();
-        if (active === 'Mi Almacén') await loadMiAlmacenProducts();
+        if (active === 'Mi Almacén') {
+            await loadMiAlmacenProducts();
+            const grid = document.getElementById('miAlmacenGrid');
+            if (grid && myWarehouseProducts.length > 0) displayMiAlmacenProducts(myWarehouseProducts);
+        }
+        if (active === 'Ventas') await loadVentasData();
     }, 30000);
 }
 
