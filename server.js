@@ -1,26 +1,86 @@
 const express = require('express');
 const cors = require('cors');
-const fs = require('fs');
 const path = require('path');
+const { Octokit } = require('@octokit/rest');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// ========== SERVIR ARCHIVOS ESTÁTICOS DE /public ==========
+// ========== CONFIGURACIÓN GITHUB ==========
+const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
+const GITHUB_REPO = process.env.GITHUB_REPO; // "owner/repo"
+const GITHUB_BRANCH = process.env.GITHUB_BRANCH || 'main';
+const [OWNER, REPO] = (GITHUB_REPO || '').split('/');
+
+// ========== FUNCIONES DE LECTURA/ESCRITURA EN GITHUB ==========
+async function readGitHubJSON(filePath, defaultValue = []) {
+    try {
+        const { data } = await octokit.repos.getContent({
+            owner: OWNER,
+            repo: REPO,
+            path: filePath,
+            ref: GITHUB_BRANCH
+        });
+        const content = Buffer.from(data.content, 'base64').toString('utf8');
+        return JSON.parse(content);
+    } catch (err) {
+        if (err.status === 404) {
+            // El archivo no existe: lo creamos con el valor por defecto
+            await writeGitHubJSON(filePath, defaultValue, `Create ${filePath}`);
+            return defaultValue;
+        }
+        throw err;
+    }
+}
+
+async function writeGitHubJSON(filePath, data, message = 'Update data') {
+    const content = Buffer.from(JSON.stringify(data, null, 2)).toString('base64');
+    let sha;
+
+    try {
+        const { data: existing } = await octokit.repos.getContent({
+            owner: OWNER,
+            repo: REPO,
+            path: filePath,
+            ref: GITHUB_BRANCH
+        });
+        sha = existing.sha;
+    } catch (err) {
+        // Si no existe, sha queda undefined y se crea nuevo
+    }
+
+    await octokit.repos.createOrUpdateFileContents({
+        owner: OWNER,
+        repo: REPO,
+        path: filePath,
+        message,
+        content,
+        sha,
+        branch: GITHUB_BRANCH
+    });
+}
+
+// ========== ARCHIVOS LÓGICOS ==========
+const PRODUCTS_FILE = 'products.json';
+const STORES_FILE = 'stores.json';
+const REQUESTS_FILE = 'requests.json';
+
+const PROVEEDOR_CREDENTIALS = {
+    username: 'Admin429',
+    password: 'adm429'
+};
+
+// ========== SERVIR FRONTEND ==========
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ========== CONFIGURACIÓN CORS ==========
+// ========== CORS ==========
 const corsOptions = {
-    origin: function (origin, callback) {
-        if (!origin) return callback(null, true);
-        return callback(null, true);
-    },
+    origin: (origin, callback) => callback(null, true),
     credentials: true,
     optionsSuccessStatus: 200,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'username', 'password']
 };
-
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
@@ -33,160 +93,86 @@ app.use((req, res, next) => {
     next();
 });
 
-// ========== ARCHIVOS DE PERSISTENCIA ==========
-const DATA_DIR = process.cwd();
-const PRODUCTS_FILE = path.join(DATA_DIR, 'products.json');
-const STORES_FILE = path.join(DATA_DIR, 'stores.json');
-const REQUESTS_FILE = path.join(DATA_DIR, 'requests.json');
-
-const PROVEEDOR_CREDENTIALS = {
-    username: "Admin429",
-    password: "adm429"
-};
-
-function initializeFiles() {
-    try {
-        if (!fs.existsSync(PRODUCTS_FILE)) {
-            const initialProducts = [
-                {
-                    id: 1,
-                    nombre: "Mermelada de Fresa",
-                    descripcion: "Mermelada artesanal 250g",
-                    precio: 3.99,
-                    cantidad: 100,
-                    categoria: "confituras",
-                    unidad: "frasco",
-                    fecha: new Date().toISOString()
-                },
-                {
-                    id: 2,
-                    nombre: "Miel de Abeja Pura",
-                    descripcion: "Miel 100% natural 500g",
-                    precio: 8.50,
-                    cantidad: 50,
-                    categoria: "endulzantes",
-                    unidad: "frasco",
-                    fecha: new Date().toISOString()
-                }
-            ];
-            fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(initialProducts, null, 2));
+// ========== INICIALIZACIÓN (crea los archivos si no existen) ==========
+async function initializeFiles() {
+    await readGitHubJSON(PRODUCTS_FILE, [
+        {
+            id: 1,
+            nombre: 'Mermelada de Fresa',
+            descripcion: 'Mermelada artesanal 250g',
+            precio: 3.99,
+            cantidad: 100,
+            categoria: 'confituras',
+            unidad: 'frasco',
+            fecha: new Date().toISOString()
+        },
+        {
+            id: 2,
+            nombre: 'Miel de Abeja Pura',
+            descripcion: 'Miel 100% natural 500g',
+            precio: 8.5,
+            cantidad: 50,
+            categoria: 'endulzantes',
+            unidad: 'frasco',
+            fecha: new Date().toISOString()
         }
+    ]);
 
-        if (!fs.existsSync(STORES_FILE)) {
-            const initialStores = [
-                {
-                    id: 1,
-                    storename: "Tienda Central",
-                    username: "tienda1",
-                    password: "tienda123",
-                    fechaCreacion: new Date().toISOString(),
-                    activa: true
-                },
-                {
-                    id: 2,
-                    storename: "Supermercado Norte",
-                    username: "tienda2",
-                    password: "tienda456",
-                    fechaCreacion: new Date().toISOString(),
-                    activa: true
-                }
-            ];
-            fs.writeFileSync(STORES_FILE, JSON.stringify(initialStores, null, 2));
+    await readGitHubJSON(STORES_FILE, [
+        {
+            id: 1,
+            storename: 'Tienda Central',
+            username: 'tienda1',
+            password: 'tienda123',
+            fechaCreacion: new Date().toISOString(),
+            activa: true
+        },
+        {
+            id: 2,
+            storename: 'Supermercado Norte',
+            username: 'tienda2',
+            password: 'tienda456',
+            fechaCreacion: new Date().toISOString(),
+            activa: true
         }
+    ]);
 
-        if (!fs.existsSync(REQUESTS_FILE)) {
-            fs.writeFileSync(REQUESTS_FILE, JSON.stringify([], null, 2));
-        }
-    } catch (error) {
-        console.error('❌ Error inicializando archivos:', error);
-    }
+    await readGitHubJSON(REQUESTS_FILE, []);
 }
-
-initializeFiles();
 
 // ========== RUTAS DE DIAGNÓSTICO ==========
 app.get('/ping', (req, res) => res.send('pong'));
+app.get('/health', (req, res) => res.json({ status: 'healthy', timestamp: new Date().toISOString() }));
+app.get('/api/status', (req, res) => res.json({ status: 'online', timestamp: new Date().toISOString() }));
 
-app.get('/health', (req, res) => {
-    res.json({
-        status: 'healthy',
-        timestamp: new Date().toISOString(),
-        service: 'proveedor-tienda-api',
-        version: '2.1.0'
-    });
-});
-
-app.get('/api/status', (req, res) => {
-    res.json({
-        status: 'online',
-        message: 'Servidor funcionando correctamente',
-        timestamp: new Date().toISOString()
-    });
-});
-
-app.get('/api/debug/cors', (req, res) => {
-    res.json({
-        timestamp: new Date().toISOString(),
-        origin: req.headers.origin,
-        headers: req.headers
-    });
-});
-
-// ========== RUTAS DEL PROVEEDOR ==========
-
-// Login proveedor
+// ========== PROVEEDOR ==========
 app.post('/api/proveedor/login', (req, res) => {
-    try {
-        const { username, password } = req.body;
-        if (!username || !password) {
-            return res.status(400).json({ success: false, error: 'Usuario y contraseña requeridos' });
-        }
-        if (username === PROVEEDOR_CREDENTIALS.username && password === PROVEEDOR_CREDENTIALS.password) {
-            res.json({
-                success: true,
-                message: 'Login exitoso',
-                user: { username: PROVEEDOR_CREDENTIALS.username },
-                timestamp: new Date().toISOString()
-            });
-        } else {
-            res.status(401).json({ success: false, error: 'Credenciales incorrectas' });
-        }
-    } catch (error) {
-        res.status(500).json({ success: false, error: 'Error en el servidor', details: error.message });
+    const { username, password } = req.body;
+    if (username === PROVEEDOR_CREDENTIALS.username && password === PROVEEDOR_CREDENTIALS.password) {
+        res.json({ success: true, user: { username } });
+    } else {
+        res.status(401).json({ success: false, error: 'Credenciales incorrectas' });
     }
 });
 
-// Obtener productos
-app.get('/api/proveedor/productos', (req, res) => {
+app.get('/api/proveedor/productos', async (req, res) => {
     try {
-        if (!fs.existsSync(PRODUCTS_FILE)) {
-            fs.writeFileSync(PRODUCTS_FILE, JSON.stringify([], null, 2));
-        }
-        const productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
+        const productos = await readGitHubJSON(PRODUCTS_FILE, []);
         res.json(productos);
-    } catch (error) {
-        res.status(500).json({ success: false, error: 'Error al leer productos', details: error.message });
+    } catch (err) {
+        res.status(500).json({ error: 'Error al leer productos' });
     }
 });
 
-// Crear producto
-app.post('/api/proveedor/productos', (req, res) => {
+app.post('/api/proveedor/productos', async (req, res) => {
     try {
         const { nombre, descripcion, precio, cantidad, categoria, unidad } = req.body;
         if (!nombre || !precio || !cantidad || !categoria || !unidad) {
-            return res.status(400).json({
-                success: false,
-                error: 'Faltan campos requeridos: nombre, precio, cantidad, categoria, unidad'
-            });
+            return res.status(400).json({ error: 'Faltan campos requeridos' });
         }
-
-        let productos = [];
-        if (fs.existsSync(PRODUCTS_FILE)) {
-            productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        }
-
+        const productos = await readGitHubJSON(PRODUCTS_FILE, []);
         const newId = productos.length > 0 ? Math.max(...productos.map(p => p.id)) + 1 : 1;
-        const nuevoProducto = {
+        const nuevo = {
             id: newId,
             nombre,
             descripcion: descripcion || '',
@@ -196,94 +182,60 @@ app.post('/api/proveedor/productos', (req, res) => {
             unidad,
             fecha: new Date().toISOString()
         };
-
-        productos.push(nuevoProducto);
-        fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(productos, null, 2));
-
-        res.status(201).json({
-            success: true,
-            message: 'Producto creado exitosamente',
-            producto: nuevoProducto,
-            totalProductos: productos.length
-        });
-    } catch (error) {
-        res.status(500).json({ success: false, error: 'Error al crear producto', details: error.message });
+        productos.push(nuevo);
+        await writeGitHubJSON(PRODUCTS_FILE, productos, `Add product ${nombre}`);
+        res.status(201).json({ success: true, producto: nuevo });
+    } catch (err) {
+        res.status(500).json({ error: 'Error al crear producto' });
     }
 });
 
-// Actualizar producto
-app.put('/api/proveedor/productos/:id', (req, res) => {
-    const productId = parseInt(req.params.id);
+app.put('/api/proveedor/productos/:id', async (req, res) => {
     try {
-        if (!fs.existsSync(PRODUCTS_FILE)) {
-            return res.status(404).json({ error: 'Archivo de productos no encontrado' });
-        }
-        const productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        const index = productos.findIndex(p => p.id === productId);
-        if (index === -1) {
-            return res.status(404).json({ success: false, error: 'Producto no encontrado' });
-        }
-
-        productos[index] = { ...productos[index], ...req.body, id: productId };
-        fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(productos, null, 2));
-
-        res.json({ success: true, producto: productos[index], message: 'Producto actualizado exitosamente' });
-    } catch (error) {
-        res.status(500).json({ success: false, error: 'Error al actualizar producto' });
+        const id = parseInt(req.params.id);
+        const productos = await readGitHubJSON(PRODUCTS_FILE, []);
+        const idx = productos.findIndex(p => p.id === id);
+        if (idx === -1) return res.status(404).json({ error: 'Producto no encontrado' });
+        productos[idx] = { ...productos[idx], ...req.body, id };
+        await writeGitHubJSON(PRODUCTS_FILE, productos, `Update product ${id}`);
+        res.json({ success: true, producto: productos[idx] });
+    } catch (err) {
+        res.status(500).json({ error: 'Error al actualizar producto' });
     }
 });
 
-// Eliminar producto
-app.delete('/api/proveedor/productos/:id', (req, res) => {
-    const productId = parseInt(req.params.id);
+app.delete('/api/proveedor/productos/:id', async (req, res) => {
     try {
-        if (!fs.existsSync(PRODUCTS_FILE)) {
-            return res.status(404).json({ error: 'Archivo de productos no encontrado' });
-        }
-        let productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        const index = productos.findIndex(p => p.id === productId);
-        if (index === -1) return res.status(404).json({ error: 'Producto no encontrado' });
-
-        const productoEliminado = productos[index];
-        productos = productos.filter(p => p.id !== productId);
-        fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(productos, null, 2));
-
-        res.json({
-            success: true,
-            producto: productoEliminado,
-            message: 'Producto eliminado exitosamente',
-            totalProductos: productos.length
-        });
-    } catch (error) {
+        const id = parseInt(req.params.id);
+        let productos = await readGitHubJSON(PRODUCTS_FILE, []);
+        const idx = productos.findIndex(p => p.id === id);
+        if (idx === -1) return res.status(404).json({ error: 'Producto no encontrado' });
+        productos = productos.filter(p => p.id !== id);
+        await writeGitHubJSON(PRODUCTS_FILE, productos, `Delete product ${id}`);
+        res.json({ success: true });
+    } catch (err) {
         res.status(500).json({ error: 'Error al eliminar producto' });
     }
 });
 
-// Obtener tiendas
-app.get('/api/proveedor/tiendas', (req, res) => {
+app.get('/api/proveedor/tiendas', async (req, res) => {
     try {
-        const tiendas = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
+        const tiendas = await readGitHubJSON(STORES_FILE, []);
         res.json(tiendas);
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer tiendas' });
     }
 });
 
-// Crear tienda
-app.post('/api/proveedor/tiendas', (req, res) => {
-    const { storename, username, password } = req.body;
-    if (!username || !password || !storename) {
-        return res.status(400).json({ error: 'Todos los campos son requeridos' });
-    }
-
+app.post('/api/proveedor/tiendas', async (req, res) => {
     try {
-        const stores = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
+        const { storename, username, password } = req.body;
+        const stores = await readGitHubJSON(STORES_FILE, []);
         if (stores.some(s => s.username === username)) {
             return res.status(400).json({ error: 'El usuario ya existe' });
         }
-
         const newId = stores.length > 0 ? Math.max(...stores.map(s => s.id)) + 1 : 1;
-        const nuevaTienda = {
+        const nueva = {
             id: newId,
             storename,
             username,
@@ -291,121 +243,82 @@ app.post('/api/proveedor/tiendas', (req, res) => {
             fechaCreacion: new Date().toISOString(),
             activa: true
         };
-
-        stores.push(nuevaTienda);
-        fs.writeFileSync(STORES_FILE, JSON.stringify(stores, null, 2));
-
-        res.json({ success: true, tienda: nuevaTienda });
-    } catch (error) {
+        stores.push(nueva);
+        await writeGitHubJSON(STORES_FILE, stores, `Add store ${storename}`);
+        res.json({ success: true, tienda: nueva });
+    } catch (err) {
         res.status(500).json({ error: 'Error al crear tienda' });
     }
 });
 
-// Eliminar tienda
-app.delete('/api/proveedor/tiendas/:id', (req, res) => {
-    const tiendaId = parseInt(req.params.id);
+app.delete('/api/proveedor/tiendas/:id', async (req, res) => {
     try {
-        let stores = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
-        const index = stores.findIndex(s => s.id === tiendaId);
-        if (index === -1) return res.status(404).json({ error: 'Tienda no encontrada' });
-
-        const tiendaEliminada = stores[index];
-        stores.splice(index, 1);
-        fs.writeFileSync(STORES_FILE, JSON.stringify(stores, null, 2));
-
-        res.json({ success: true, tienda: tiendaEliminada });
-    } catch (error) {
+        const id = parseInt(req.params.id);
+        let stores = await readGitHubJSON(STORES_FILE, []);
+        stores = stores.filter(s => s.id !== id);
+        await writeGitHubJSON(STORES_FILE, stores, `Delete store ${id}`);
+        res.json({ success: true });
+    } catch (err) {
         res.status(500).json({ error: 'Error al eliminar tienda' });
     }
 });
 
-// Obtener solicitudes
-app.get('/api/proveedor/solicitudes', (req, res) => {
+app.get('/api/proveedor/solicitudes', async (req, res) => {
     try {
-        const requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
+        const requests = await readGitHubJSON(REQUESTS_FILE, []);
         res.json(requests);
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer solicitudes' });
     }
 });
 
-// Actualizar estado de solicitud (Aceptar / Rechazar / Modificar)
-app.put('/api/proveedor/solicitudes/:id', (req, res) => {
-    const solicitudId = parseInt(req.params.id);
+app.put('/api/proveedor/solicitudes/:id', async (req, res) => {
     try {
+        const id = parseInt(req.params.id);
         const { estado, comentarios, productosAprobados } = req.body;
-        let requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
-        let products = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
+        let requests = await readGitHubJSON(REQUESTS_FILE, []);
+        let products = await readGitHubJSON(PRODUCTS_FILE, []);
 
-        const requestIndex = requests.findIndex(r => r.id === solicitudId);
-        if (requestIndex === -1) return res.status(404).json({ error: 'Solicitud no encontrada' });
+        const idx = requests.findIndex(r => r.id === id);
+        if (idx === -1) return res.status(404).json({ error: 'Solicitud no encontrada' });
 
-        requests[requestIndex].estado = estado;
-        requests[requestIndex].comentarios = comentarios || '';
-        requests[requestIndex].fechaActualizacion = new Date().toISOString();
+        requests[idx].estado = estado;
+        requests[idx].comentarios = comentarios || '';
+        requests[idx].fechaActualizacion = new Date().toISOString();
 
-        // Solo descontar stock si es ACEPTADA
         if (estado === 'aceptada' && productosAprobados) {
-            let stockSuficiente = true;
-            const productosNoDisponibles = [];
-
             for (const pa of productosAprobados) {
-                const producto = products.find(p => p.id === parseInt(pa.productoId));
-                if (!producto || producto.cantidad < parseInt(pa.cantidadAprobada)) {
-                    stockSuficiente = false;
-                    productosNoDisponibles.push({
-                        productoId: pa.productoId,
-                        cantidadSolicitada: pa.cantidadSolicitada,
-                        cantidadDisponible: producto ? producto.cantidad : 0
-                    });
-                }
-            }
-
-            if (!stockSuficiente) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Stock insuficiente',
-                    productosNoDisponibles
-                });
-            }
-
-            for (const pa of productosAprobados) {
-                const pIndex = products.findIndex(p => p.id === parseInt(pa.productoId));
-                if (pIndex !== -1) {
-                    products[pIndex].cantidad -= parseInt(pa.cantidadAprobada);
-                    products[pIndex].movimientos = products[pIndex].movimientos || [];
-                    products[pIndex].movimientos.push({
+                const pIdx = products.findIndex(p => p.id === parseInt(pa.productoId));
+                if (pIdx !== -1) {
+                    products[pIdx].cantidad -= parseInt(pa.cantidadAprobada);
+                    products[pIdx].movimientos = products[pIdx].movimientos || [];
+                    products[pIdx].movimientos.push({
                         tipo: 'salida',
                         cantidad: parseInt(pa.cantidadAprobada),
                         fecha: new Date().toISOString(),
-                        destino: requests[requestIndex].tiendaNombre,
-                        solicitudId: solicitudId
+                        destino: requests[idx].tiendaNombre,
+                        solicitudId: id
                     });
                 }
             }
-
-            requests[requestIndex].cantidadAprobada = productosAprobados.reduce((sum, p) => sum + parseInt(p.cantidadAprobada), 0);
-            requests[requestIndex].productosAprobados = productosAprobados;
-            fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(products, null, 2));
+            requests[idx].productosAprobados = productosAprobados;
+            await writeGitHubJSON(PRODUCTS_FILE, products, `Stock out for request ${id}`);
         } else if (estado === 'modificada' && productosAprobados) {
-            // Guardar cantidades propuestas sin descontar stock todavía
-            requests[requestIndex].productosAprobados = productosAprobados;
+            requests[idx].productosAprobados = productosAprobados;
         }
 
-        fs.writeFileSync(REQUESTS_FILE, JSON.stringify(requests, null, 2));
-        res.json({ success: true, solicitud: requests[requestIndex], message: `Solicitud ${estado} correctamente` });
-    } catch (error) {
+        await writeGitHubJSON(REQUESTS_FILE, requests, `Update request ${id} to ${estado}`);
+        res.json({ success: true, solicitud: requests[idx] });
+    } catch (err) {
         res.status(500).json({ error: 'Error al actualizar solicitud' });
     }
 });
 
-// Estadísticas
-app.get('/api/proveedor/estadisticas', (req, res) => {
+app.get('/api/proveedor/estadisticas', async (req, res) => {
     try {
-        const productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        const tiendas = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
-        const solicitudes = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
-
+        const productos = await readGitHubJSON(PRODUCTS_FILE, []);
+        const tiendas = await readGitHubJSON(STORES_FILE, []);
+        const solicitudes = await readGitHubJSON(REQUESTS_FILE, []);
         res.json({
             totalProductos: productos.length,
             totalTiendas: tiendas.length,
@@ -416,28 +329,23 @@ app.get('/api/proveedor/estadisticas', (req, res) => {
             stockTotal: productos.reduce((sum, p) => sum + (p.cantidad || 0), 0),
             productosBajoStock: productos.filter(p => p.cantidad < 5).length
         });
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al obtener estadísticas' });
     }
 });
 
-// ========== NUEVO: ENVÍO DIRECTO A TIENDAS ==========
-app.post('/api/proveedor/envios-directos', (req, res) => {
+// ========== ENVÍO DIRECTO ==========
+app.post('/api/proveedor/envios-directos', async (req, res) => {
     try {
         const { tiendaId, productoId, cantidad, nota } = req.body;
-        const stores = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
-        let products = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        let requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
+        const stores = await readGitHubJSON(STORES_FILE, []);
+        let products = await readGitHubJSON(PRODUCTS_FILE, []);
+        let requests = await readGitHubJSON(REQUESTS_FILE, []);
 
         const tienda = stores.find(s => s.id === parseInt(tiendaId));
         const producto = products.find(p => p.id === parseInt(productoId));
-
-        if (!tienda || !producto) {
-            return res.status(404).json({ error: 'Tienda o producto no encontrado' });
-        }
-        if (producto.cantidad < parseInt(cantidad)) {
-            return res.status(400).json({ error: 'Stock insuficiente' });
-        }
+        if (!tienda || !producto) return res.status(404).json({ error: 'Tienda o producto no encontrado' });
+        if (producto.cantidad < parseInt(cantidad)) return res.status(400).json({ error: 'Stock insuficiente' });
 
         producto.cantidad -= parseInt(cantidad);
         producto.movimientos = producto.movimientos || [];
@@ -450,7 +358,7 @@ app.post('/api/proveedor/envios-directos', (req, res) => {
         });
 
         const newId = requests.length > 0 ? Math.max(...requests.map(r => r.id)) + 1 : 1;
-        const nuevaSolicitud = {
+        const nueva = {
             id: newId,
             tiendaId: parseInt(tiendaId),
             tiendaNombre: tienda.storename,
@@ -474,23 +382,21 @@ app.post('/api/proveedor/envios-directos', (req, res) => {
                 cantidadAprobada: parseInt(cantidad)
             }]
         };
+        requests.push(nueva);
 
-        requests.push(nuevaSolicitud);
-        fs.writeFileSync(PRODUCTS_FILE, JSON.stringify(products, null, 2));
-        fs.writeFileSync(REQUESTS_FILE, JSON.stringify(requests, null, 2));
-
-        res.json({ success: true, solicitud: nuevaSolicitud });
-    } catch (error) {
+        await writeGitHubJSON(PRODUCTS_FILE, products, `Direct shipment stock out`);
+        await writeGitHubJSON(REQUESTS_FILE, requests, `Direct shipment to ${tienda.storename}`);
+        res.json({ success: true, solicitud: nueva });
+    } catch (err) {
         res.status(500).json({ error: 'Error al registrar envío directo' });
     }
 });
 
-// ========== NUEVO: REGISTRO DE OPERACIONES ==========
-app.get('/api/proveedor/registro-operaciones', (req, res) => {
+// ========== REGISTRO DE OPERACIONES ==========
+app.get('/api/proveedor/registro-operaciones', async (req, res) => {
     try {
-        const requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
+        const requests = await readGitHubJSON(REQUESTS_FILE, []);
         const logs = [];
-
         requests.forEach(r => {
             if (r.tipo === 'envio_directo') {
                 logs.push({
@@ -519,89 +425,54 @@ app.get('/api/proveedor/registro-operaciones', (req, res) => {
                 }
             }
         });
-
         logs.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
         res.json(logs);
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer registro de operaciones' });
     }
 });
 
-// ========== RUTAS DE LA TIENDA ==========
-
-// Login tienda
-app.post('/api/tienda/login', (req, res) => {
+// ========== TIENDA ==========
+app.post('/api/tienda/login', async (req, res) => {
     const { username, password } = req.body;
     try {
-        const stores = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
+        const stores = await readGitHubJSON(STORES_FILE, []);
         const store = stores.find(s => s.username === username && s.activa);
         if (!store) return res.status(401).json({ success: false, error: 'Tienda no encontrada' });
         if (store.password !== password) return res.status(401).json({ success: false, error: 'Contraseña incorrecta' });
-
-        res.json({
-            success: true,
-            store: {
-                id: store.id,
-                storename: store.storename,
-                username: store.username
-            }
-        });
-    } catch (error) {
+        res.json({ success: true, store: { id: store.id, storename: store.storename, username: store.username } });
+    } catch (err) {
         res.status(500).json({ success: false, error: 'Error en autenticación' });
     }
 });
 
-// Productos para tienda
-app.get('/api/tienda/productos', (req, res) => {
+app.get('/api/tienda/productos', async (req, res) => {
     try {
-        const productos = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
+        const productos = await readGitHubJSON(PRODUCTS_FILE, []);
         res.json(productos);
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer productos' });
     }
 });
 
-// Crear solicitud de compra
-app.post('/api/tienda/solicitudes', (req, res) => {
+app.post('/api/tienda/solicitudes', async (req, res) => {
     try {
         const { tiendaId, productos, total, comentarios } = req.body;
-        let requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
-        const stores = JSON.parse(fs.readFileSync(STORES_FILE, 'utf8'));
-
+        let requests = await readGitHubJSON(REQUESTS_FILE, []);
+        const stores = await readGitHubJSON(STORES_FILE, []);
         const tienda = stores.find(s => s.id === parseInt(tiendaId));
         if (!tienda) return res.status(404).json({ error: 'Tienda no encontrada' });
 
-        const products = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        const productosNoDisponibles = [];
-
-        for (const producto of productos) {
-            const productId = parseInt(producto.id);
-            const product = products.find(p => p.id === productId);
-            if (!product) {
-                productosNoDisponibles.push({
-                    productoId: producto.id,
-                    productoNombre: producto.nombre,
-                    cantidadSolicitada: producto.cantidad,
-                    cantidadDisponible: 0,
-                    motivo: 'Producto no encontrado en sistema'
-                });
-            } else if (product.cantidad < parseInt(producto.cantidad)) {
-                productosNoDisponibles.push({
-                    productoId: producto.id,
-                    productoNombre: producto.nombre,
-                    cantidadSolicitada: producto.cantidad,
-                    cantidadDisponible: product.cantidad,
-                    motivo: 'Stock insuficiente'
-                });
+        const products = await readGitHubJSON(PRODUCTS_FILE, []);
+        for (const p of productos) {
+            const prod = products.find(x => x.id === parseInt(p.id));
+            if (!prod || prod.cantidad < parseInt(p.cantidad)) {
+                return res.status(400).json({ error: 'Stock insuficiente' });
             }
         }
 
-        if (productosNoDisponibles.length > 0) {
-            return res.status(400).json({ success: false, error: 'Stock insuficiente', productosNoDisponibles });
-        }
-
         const newId = requests.length > 0 ? Math.max(...requests.map(r => r.id)) + 1 : 1;
-        const nuevaSolicitud = {
+        const nueva = {
             id: newId,
             tiendaId: parseInt(tiendaId),
             tiendaNombre: tienda.storename,
@@ -619,119 +490,103 @@ app.post('/api/tienda/solicitudes', (req, res) => {
             estado: 'pendiente',
             fechaActualizacion: null
         };
-
-        requests.push(nuevaSolicitud);
-        fs.writeFileSync(REQUESTS_FILE, JSON.stringify(requests, null, 2));
-
-        res.json({ success: true, solicitud: nuevaSolicitud, message: 'Solicitud enviada correctamente' });
-    } catch (error) {
-        res.status(500).json({ error: 'Error al crear solicitud: ' + error.message });
+        requests.push(nueva);
+        await writeGitHubJSON(REQUESTS_FILE, requests, `New request from ${tienda.storename}`);
+        res.json({ success: true, solicitud: nueva });
+    } catch (err) {
+        res.status(500).json({ error: 'Error al crear solicitud' });
     }
 });
 
-// Solicitudes de una tienda
-app.get('/api/tienda/:id/solicitudes', (req, res) => {
-    const tiendaId = parseInt(req.params.id);
+app.get('/api/tienda/:id/solicitudes', async (req, res) => {
     try {
-        const requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
+        const tiendaId = parseInt(req.params.id);
+        const requests = await readGitHubJSON(REQUESTS_FILE, []);
         res.json(requests.filter(r => r.tiendaId === tiendaId));
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer solicitudes' });
     }
 });
 
-// Productos aprobados para una tienda
-app.get('/api/tienda/:id/productos-aprobados', (req, res) => {
-    const tiendaId = parseInt(req.params.id);
+app.get('/api/tienda/:id/productos-aprobados', async (req, res) => {
     try {
-        const requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
-        const products = JSON.parse(fs.readFileSync(PRODUCTS_FILE, 'utf8'));
-        const productosAprobados = [];
+        const tiendaId = parseInt(req.params.id);
+        const requests = await readGitHubJSON(REQUESTS_FILE, []);
+        const products = await readGitHubJSON(PRODUCTS_FILE, []);
+        const aprobados = [];
 
-        const solicitudesAceptadas = requests.filter(r => r.tiendaId === tiendaId && r.estado === 'aceptada');
-        solicitudesAceptadas.forEach(solicitud => {
-            if (solicitud.productosAprobados) {
-                solicitud.productosAprobados.forEach(producto => {
-                    const productoInfo = products.find(p => p.id === parseInt(producto.productoId));
-                    if (productoInfo) {
-                        productosAprobados.push({
-                            ...productoInfo,
-                            cantidadAprobada: producto.cantidadAprobada,
-                            fechaAprobacion: solicitud.fechaActualizacion,
-                            solicitudId: solicitud.id
-                        });
-                    }
-                });
-            }
+        requests.filter(r => r.tiendaId === tiendaId && r.estado === 'aceptada').forEach(sol => {
+            (sol.productosAprobados || []).forEach(pa => {
+                const info = products.find(p => p.id === parseInt(pa.productoId));
+                if (info) {
+                    aprobados.push({
+                        ...info,
+                        cantidadAprobada: pa.cantidadAprobada,
+                        fechaAprobacion: sol.fechaActualizacion,
+                        solicitudId: sol.id
+                    });
+                }
+            });
         });
-
-        res.json(productosAprobados);
-    } catch (error) {
+        res.json(aprobados);
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer productos aprobados' });
     }
 });
 
-// Registro de actividades para tienda
-app.get('/api/tienda/:id/registro-actividades', (req, res) => {
-    const tiendaId = parseInt(req.params.id);
+app.get('/api/tienda/:id/registro-actividades', async (req, res) => {
     try {
-        const requests = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
+        const tiendaId = parseInt(req.params.id);
+        const requests = await readGitHubJSON(REQUESTS_FILE, []);
         const activities = [];
-        const tiendaSolicitudes = requests.filter(r => r.tiendaId === tiendaId);
-
-        tiendaSolicitudes.forEach(solicitud => {
+        requests.filter(r => r.tiendaId === tiendaId).forEach(sol => {
             activities.push({
                 tipo: 'solicitud',
-                id: solicitud.id,
-                fecha: solicitud.fecha,
-                estado: solicitud.estado,
-                detalles: `Solicitud #${solicitud.id} - ${solicitud.estado}`,
-                productos: solicitud.productos,
-                total: solicitud.total
+                id: sol.id,
+                fecha: sol.fecha,
+                estado: sol.estado,
+                detalles: `Solicitud #${sol.id} - ${sol.estado}`,
+                productos: sol.productos,
+                total: sol.total
             });
-            if (solicitud.fechaActualizacion) {
+            if (sol.fechaActualizacion) {
                 activities.push({
                     tipo: 'actualizacion',
-                    id: solicitud.id,
-                    fecha: solicitud.fechaActualizacion,
-                    estado: solicitud.estado,
-                    detalles: `Solicitud #${solicitud.id} ${solicitud.estado}`,
-                    comentarios: solicitud.comentarios
+                    id: sol.id,
+                    fecha: sol.fechaActualizacion,
+                    estado: sol.estado,
+                    detalles: `Solicitud #${sol.id} ${sol.estado}`,
+                    comentarios: sol.comentarios
                 });
             }
         });
-
         activities.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
         res.json(activities);
-    } catch (error) {
+    } catch (err) {
         res.status(500).json({ error: 'Error al leer registro de actividades' });
     }
 });
 
 // ========== MANEJO DE ERRORES ==========
 app.use((req, res) => {
-    res.status(404).json({
-        success: false,
-        error: 'Ruta no encontrada',
-        path: req.originalUrl,
-        method: req.method
-    });
+    res.status(404).json({ error: 'Ruta no encontrada', path: req.originalUrl });
 });
 
 app.use((err, req, res, next) => {
     console.error('🔥 ERROR GLOBAL:', err);
-    res.status(err.status || 500).json({
-        success: false,
-        error: 'Error interno del servidor',
-        message: process.env.NODE_ENV === 'development' ? err.message : undefined
-    });
+    res.status(500).json({ error: 'Error interno del servidor' });
 });
 
-// ========== INICIAR SERVIDOR ==========
-app.listen(PORT, '0.0.0.0', () => {
-    console.log('='.repeat(60));
-    console.log(`🚀 SERVIDOR INICIADO EN PUERTO ${PORT}`);
-    console.log(`🌐 Sirviendo frontend desde /public`);
-    console.log(`📦 Persistencia en: ${DATA_DIR}`);
-    console.log('='.repeat(60));
+// ========== ARRANQUE ==========
+initializeFiles().then(() => {
+    app.listen(PORT, '0.0.0.0', () => {
+        console.log('='.repeat(60));
+        console.log(`🚀 SERVIDOR INICIADO EN PUERTO ${PORT}`);
+        console.log(`🌐 Sirviendo frontend desde /public`);
+        console.log(`☁️ Datos persistentes en GitHub: ${GITHUB_REPO} (${GITHUB_BRANCH})`);
+        console.log('='.repeat(60));
+    });
+}).catch(err => {
+    console.error('❌ Error inicializando archivos en GitHub:', err);
+    process.exit(1);
 });
