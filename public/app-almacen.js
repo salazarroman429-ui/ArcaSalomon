@@ -1,11 +1,13 @@
+// app-almacen.js - Proveedor PWA Completo
+const API_URL = window.location.origin.includes('localhost') || window.location.origin.includes('127.0.0.1')
+    ? 'http://localhost:3000/api'
+    : window.location.origin + '/api';
 
-// Esto detecta automáticamente la URL donde está alojada la página
-const API_URL = window.location.origin + '/api';
 let deferredPrompt;
 let isAuthenticated = false;
 let authHeaders = {};
+let currentRequestId = null;
 
-// Elementos del DOM
 const loginContainer = document.getElementById('loginContainer');
 const dashboard = document.getElementById('dashboard');
 const loginForm = document.getElementById('loginForm');
@@ -14,278 +16,182 @@ const logoutBtn = document.getElementById('logoutBtn');
 const breadcrumb = document.getElementById('breadcrumb');
 const mainContent = document.getElementById('mainContent');
 
-// Login del proveedor
+// ========== LOGIN ==========
 loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    
-    const username = document.getElementById('loginUsername').value;
-    const password = document.getElementById('loginPassword').value;
-    
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value.trim();
+    if (!username || !password) return showError(loginError, 'Ingresa usuario y contraseña');
+
     try {
         const response = await fetch(`${API_URL}/proveedor/login`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, password })
         });
-        
         const data = await response.json();
-        
         if (data.success) {
             isAuthenticated = true;
             authHeaders = { username, password };
-            
             loginContainer.style.display = 'none';
             dashboard.style.display = 'block';
-            
             loadHomeView();
             checkConnection();
             startPeriodicUpdates();
         } else {
-            showError(loginError, 'Credenciales incorrectas');
+            showError(loginError, data.error || 'Credenciales incorrectas');
         }
     } catch (error) {
         showError(loginError, 'Error de conexión con el servidor');
     }
 });
 
-// Logout
+// ========== LOGOUT ==========
 logoutBtn.addEventListener('click', () => {
     isAuthenticated = false;
     authHeaders = {};
     dashboard.style.display = 'none';
     loginContainer.style.display = 'block';
     document.getElementById('loginPassword').value = '';
-    
-    breadcrumb.innerHTML = '<span class="breadcrumb-item active" data-action="home">Inicio</span>';
+    breadcrumb.innerHTML = '<span class="breadcrumb-item active">Inicio</span>';
     mainContent.innerHTML = '';
 });
 
-// Verificar conexión
+// ========== CONEXIÓN ==========
 async function checkConnection() {
     if (!isAuthenticated) return;
-    
+    const statusElement = document.getElementById('status');
+    const statusText = statusElement?.querySelector('span');
     try {
         const response = await fetch(`${API_URL}/status`);
-        const statusElement = document.getElementById('status');
-        const statusText = statusElement.querySelector('span');
-        
         if (response.ok) {
             statusElement.className = 'status-badge online';
-            statusText.textContent = 'Conectado';
+            if (statusText) statusText.textContent = 'Conectado';
+            return true;
         }
-    } catch (error) {
-        const statusElement = document.getElementById('status');
-        const statusText = statusElement.querySelector('span');
-        statusElement.className = 'status-badge offline';
-        statusText.textContent = 'Desconectado';
-    }
+    } catch(e) {}
+    statusElement.className = 'status-badge offline';
+    if (statusText) statusText.textContent = 'Desconectado';
+    return false;
 }
 
-// Función para mostrar errores
-function showError(element, message) {
-    element.textContent = message;
-    element.style.display = 'block';
-    setTimeout(() => {
-        element.style.display = 'none';
-    }, 3000);
+function showError(el, msg) {
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 3500);
 }
 
-// Cargar vista principal
+// ========== BOTÓN ATRÁS ==========
+function renderBackButton(targetAction = 'window.loadHomeView()', text = 'Volver') {
+    return `<button class="btn-back" onclick="${targetAction}" style="margin-bottom:15px;"><i class="fas fa-arrow-left"></i> ${text}</button>`;
+}
+
+// ========== INICIO ==========
 function loadHomeView() {
-    breadcrumb.innerHTML = '<span class="breadcrumb-item active" data-action="home">Inicio</span>';
-    
+    breadcrumb.innerHTML = '<span class="breadcrumb-item active">Inicio</span>';
     mainContent.innerHTML = `
         <div class="stats-container">
             <div class="stats-grid" id="statsGrid">
-                <div class="stat-card">
-                    <i class="fas fa-boxes"></i>
-                    <div class="stat-value" id="totalProducts">0</div>
-                    <div class="stat-label">Productos</div>
-                </div>
-                <div class="stat-card">
-                    <i class="fas fa-store"></i>
-                    <div class="stat-value" id="totalStores">0</div>
-                    <div class="stat-label">Tiendas</div>
-                </div>
-                <div class="stat-card">
-                    <i class="fas fa-clipboard-list"></i>
-                    <div class="stat-value" id="pendingRequests">0</div>
-                    <div class="stat-label">Solicitudes Pendientes</div>
-                </div>
-                <div class="stat-card">
-                    <i class="fas fa-exclamation-triangle"></i>
-                    <div class="stat-value" id="lowStock">0</div>
-                    <div class="stat-label">Bajo Stock</div>
-                </div>
+                <div class="stat-card"><i class="fas fa-boxes"></i><div class="stat-value" id="totalProducts">0</div><div class="stat-label">Productos</div></div>
+                <div class="stat-card"><i class="fas fa-store"></i><div class="stat-value" id="totalStores">0</div><div class="stat-label">Tiendas</div></div>
+                <div class="stat-card"><i class="fas fa-clipboard-list"></i><div class="stat-value" id="pendingRequests">0</div><div class="stat-label">Pendientes</div></div>
+                <div class="stat-card"><i class="fas fa-exclamation-triangle"></i><div class="stat-value" id="lowStock">0</div><div class="stat-label">Bajo Stock</div></div>
             </div>
         </div>
-        
         <div class="grid-container">
-            <div class="grid-card" data-action="productos" onclick="window.loadProductCategoriesView()">
-                <i class="fas fa-boxes"></i>
-                <h3>Productos</h3>
-                <p>Gestiona tu catálogo de productos</p>
+            <div class="grid-card" onclick="window.loadProductCategoriesView()">
+                <i class="fas fa-boxes"></i><h3>Productos</h3><p>Gestiona tu catálogo</p>
             </div>
-            
-            <div class="grid-card" data-action="tiendas" onclick="window.loadStoresView()">
-                <i class="fas fa-store"></i>
-                <h3>Tiendas</h3>
-                <p>Administra las tiendas asociadas</p>
+            <div class="grid-card" onclick="window.loadStoresView()">
+                <i class="fas fa-store"></i><h3>Tiendas</h3><p>Administra tiendas asociadas</p>
             </div>
-            
-            <div class="grid-card" data-action="solicitudes" onclick="window.loadRequestsView()">
-                <i class="fas fa-clipboard-list"></i>
-                <h3>Solicitudes</h3>
-                <p>Revisa solicitudes de tiendas</p>
+            <div class="grid-card" onclick="window.loadRequestsView()">
+                <i class="fas fa-clipboard-list"></i><h3>Solicitudes</h3><p>Revisa pedidos de tiendas</p>
                 <div class="card-badge" id="requestsBadge">0</div>
             </div>
-            
-            <div class="grid-card" data-action="registro">
-                <i class="fas fa-history"></i>
-                <h3>Registro de Operaciones</h3>
-                <p>Historial de actividades</p>
-                <span class="coming-soon">Próximamente</span>
+            <div class="grid-card" onclick="window.loadDirectShipmentView()">
+                <i class="fas fa-truck"></i><h3>Envío a Tiendas</h3><p>Enviar productos sin solicitud previa</p>
+            </div>
+            <div class="grid-card" onclick="window.loadOperationsLogView()">
+                <i class="fas fa-history"></i><h3>Registro de Operaciones</h3><p>Historial de envíos y decisiones</p>
             </div>
         </div>
-        
-        <button class="floating-btn" onclick="window.viewAllProducts('todos')" title="Ver todos los productos">
-            <i class="fas fa-boxes"></i>
-            <span>Todos los Productos</span>
-        </button>
     `;
-    
-    // Cargar estadísticas
     loadStatistics();
 }
-
-// Funciones de navegación
 window.loadHomeView = loadHomeView;
 
+// ========== CATEGORÍAS ==========
 window.loadProductCategoriesView = function() {
-    breadcrumb.innerHTML = `
-        <span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor: pointer;">Inicio</span>
-        <span class="breadcrumb-item active">Productos</span>
-    `;
-    
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Productos</span>`;
+    const categorias = [
+        { id:'confituras', icon:'fa-cookie-bite', title:'Confituras', desc:'Mermeladas, dulces y conservas' },
+        { id:'alimentos', icon:'fa-utensils', title:'Alimentos', desc:'Alimentos básicos y procesados' },
+        { id:'utiles', icon:'fa-home', title:'Utiles del Hogar', desc:'Productos para el hogar' },
+        { id:'otros', icon:'fa-ellipsis-h', title:'Otros', desc:'Otras categorías' }
+    ];
     mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
         <div class="grid-container">
-            <div class="grid-card category-card" data-category="confituras">
-                <i class="fas fa-cookie-bite"></i>
-                <h3>Confituras</h3>
-                <p>Mermeladas, dulces y conservas</p>
-                <div class="card-actions">
-                    <button class="card-action-btn" onclick="window.addProductToCategory('confituras')">
-                        <i class="fas fa-plus"></i> Agregar Producto
-                    </button>
-                    <button class="card-action-btn" onclick="window.viewAllProducts('confituras')">
-                        <i class="fas fa-eye"></i> Ver Productos
-                    </button>
-                    <button class="card-action-btn back" onclick="window.loadHomeView()">
-                        <i class="fas fa-arrow-left"></i> Regresar
-                    </button>
+            ${categorias.map(c => `
+                <div class="grid-card category-card">
+                    <i class="fas ${c.icon}"></i>
+                    <h3>${c.title}</h3>
+                    <p>${c.desc}</p>
+                    <div class="card-actions">
+                        <button class="card-action-btn" onclick="window.addProductToCategory('${c.id}')"><i class="fas fa-plus"></i> Agregar</button>
+                        <button class="card-action-btn" onclick="window.viewAllProducts('${c.id}')"><i class="fas fa-eye"></i> Ver</button>
+                        <button class="card-action-btn back" onclick="window.loadHomeView()"><i class="fas fa-arrow-left"></i> Regresar</button>
+                    </div>
                 </div>
-            </div>
-            
-            <div class="grid-card category-card" data-category="alimentos">
-                <i class="fas fa-utensils"></i>
-                <h3>Alimentos</h3>
-                <p>Alimentos básicos y procesados</p>
-                <div class="card-actions">
-                    <button class="card-action-btn" onclick="window.addProductToCategory('alimentos')">
-                        <i class="fas fa-plus"></i> Agregar Producto
-                    </button>
-                    <button class="card-action-btn" onclick="window.viewAllProducts('alimentos')">
-                        <i class="fas fa-eye"></i> Ver Productos
-                    </button>
-                    <button class="card-action-btn back" onclick="window.loadHomeView()">
-                        <i class="fas fa-arrow-left"></i> Regresar
-                    </button>
-                </div>
-            </div>
-            
-            <div class="grid-card category-card" data-category="utiles">
-                <i class="fas fa-home"></i>
-                <h3>Utiles del Hogar</h3>
-                <p>Productos para el hogar</p>
-                <div class="card-actions">
-                    <button class="card-action-btn" onclick="window.addProductToCategory('utiles')">
-                        <i class="fas fa-plus"></i> Agregar Producto
-                    </button>
-                    <button class="card-action-btn" onclick="window.viewAllProducts('utiles')">
-                        <i class="fas fa-eye"></i> Ver Productos
-                    </button>
-                    <button class="card-action-btn back" onclick="window.loadHomeView()">
-                        <i class="fas fa-arrow-left"></i> Regresar
-                    </button>
-                </div>
-            </div>
-            
-            <div class="grid-card category-card" data-category="otros">
-                <i class="fas fa-ellipsis-h"></i>
-                <h3>Otros</h3>
-                <p>Otras categorías de productos</p>
-                <div class="card-actions">
-                    <button class="card-action-btn" onclick="window.addProductToCategory('otros')">
-                        <i class="fas fa-plus"></i> Agregar Producto
-                    </button>
-                    <button class="card-action-btn" onclick="window.viewAllProducts('otros')">
-                        <i class="fas fa-eye"></i> Ver Productos
-                    </button>
-                    <button class="card-action-btn back" onclick="window.loadHomeView()">
-                        <i class="fas fa-arrow-left"></i> Regresar
-                    </button>
-                </div>
-            </div>
+            `).join('')}
         </div>
-        
-        <button class="floating-btn" onclick="window.viewAllProducts('todos')" title="Ver todos los productos">
-            <i class="fas fa-boxes"></i>
-            <span>Todos los Productos</span>
-        </button>
     `;
 };
 
-window.loadStoresView = function() {
-    breadcrumb.innerHTML = `
-        <span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor: pointer;">Inicio</span>
-        <span class="breadcrumb-item active">Tiendas</span>
-    `;
-    
+// ========== VER PRODUCTOS ==========
+window.viewAllProducts = function(category) {
+    const names = { confituras:'Confituras', alimentos:'Alimentos', utiles:'Utiles del Hogar', otros:'Otros', todos:'Todos los Productos' };
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item" onclick="window.loadProductCategoriesView()" style="cursor:pointer;">Productos</span><span class="breadcrumb-item active">${names[category]}</span>`;
     mainContent.innerHTML = `
+        ${renderBackButton('window.loadProductCategoriesView()', 'Volver a Categorías')}
         <div class="section-header">
-            <h2><i class="fas fa-store"></i> Tiendas Registradas</h2>
+            <h2><i class="fas fa-boxes"></i> ${names[category]}</h2>
             <div class="header-actions">
-                <button class="btn-primary" onclick="window.openAddStoreModal()" style="width: auto; padding: 10px 20px;">
-                    <i class="fas fa-plus"></i> Agregar Tienda
-                </button>
+                <button class="btn-primary" onclick="window.addProductToCategory('${category}')" style="width:auto;padding:10px 20px;"><i class="fas fa-plus"></i> Agregar</button>
             </div>
         </div>
-        
-        <div class="stores-list" id="storesListContainer">
-            <div class="empty-state">
-                <i class="fas fa-spinner fa-spin"></i>
-                <h3>Cargando tiendas...</h3>
-            </div>
-        </div>
+        <div class="products-list" id="productsListContainer"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
     `;
-    
+    loadProductsData(category);
+};
+
+// ========== TIENDAS ==========
+window.loadStoresView = function() {
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Tiendas</span>`;
+    mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
+        <div class="section-header">
+            <h2><i class="fas fa-store"></i> Tiendas</h2>
+            <div class="header-actions">
+                <button class="btn-primary" onclick="window.openAddStoreModal()" style="width:auto;padding:10px 20px;"><i class="fas fa-plus"></i> Agregar Tienda</button>
+            </div>
+        </div>
+        <div class="stores-list" id="storesListContainer"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
+    `;
     loadStoresData();
 };
 
+// ========== SOLICITUDES ==========
 window.loadRequestsView = function() {
-    breadcrumb.innerHTML = `
-        <span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor: pointer;">Inicio</span>
-        <span class="breadcrumb-item active">Solicitudes</span>
-    `;
-    
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Solicitudes</span>`;
     mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
         <div class="section-header">
-            <h2><i class="fas fa-clipboard-list"></i> Solicitudes de Tiendas</h2>
+            <h2><i class="fas fa-clipboard-list"></i> Solicitudes</h2>
             <div class="header-actions">
-                <select id="filterStatus" onchange="filterRequests()" style="padding: 10px; border-radius: 6px; border: 2px solid #e5e7eb;">
-                    <option value="todos">Todas las solicitudes</option>
+                <select id="filterStatus" onchange="filterRequests()" style="padding:10px;border-radius:6px;border:2px solid #e5e7eb;">
+                    <option value="todos">Todas</option>
                     <option value="pendiente">Pendientes</option>
                     <option value="aceptada">Aceptadas</option>
                     <option value="rechazada">Rechazadas</option>
@@ -293,819 +199,495 @@ window.loadRequestsView = function() {
                 </select>
             </div>
         </div>
-        
-        <div class="requests-container" id="requestsContainer">
-            <div class="empty-state">
-                <i class="fas fa-spinner fa-spin"></i>
-                <h3>Cargando solicitudes...</h3>
-            </div>
-        </div>
+        <div class="requests-container" id="requestsContainer"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando...</h3></div></div>
     `;
-    
     loadRequestsData();
 };
 
-window.viewAllProducts = function(category) {
-    const categoryNames = {
-        'confituras': 'Confituras',
-        'alimentos': 'Alimentos',
-        'utiles': 'Utiles del Hogar',
-        'otros': 'Otros',
-        'todos': 'Todos los Productos'
-    };
-    
-    breadcrumb.innerHTML = `
-        <span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor: pointer;">Inicio</span>
-        <span class="breadcrumb-item" onclick="window.loadProductCategoriesView()" style="cursor: pointer;">Productos</span>
-        <span class="breadcrumb-item active">${categoryNames[category]}</span>
-    `;
-    
+// ========== NUEVO: ENVÍO DIRECTO A TIENDAS ==========
+window.loadDirectShipmentView = async function() {
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Envío a Tiendas</span>`;
     mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
         <div class="section-header">
-            <h2><i class="fas fa-boxes"></i> ${categoryNames[category]}</h2>
-            <div class="header-actions">
-                <button class="btn-primary" onclick="window.addProductToCategory('${category}')" style="width: auto; padding: 10px 20px;">
-                    <i class="fas fa-plus"></i> Agregar Producto
-                </button>
-            </div>
+            <h2><i class="fas fa-truck"></i> Envío Directo a Tiendas</h2>
         </div>
-        
-        <div class="products-list" id="productsListContainer">
-            <div class="empty-state">
-                <i class="fas fa-spinner fa-spin"></i>
-                <h3>Cargando productos...</h3>
+        <div class="card" style="background:white;padding:25px;border-radius:12px;box-shadow:0 4px 6px rgba(0,0,0,0.1);">
+            <div class="form-group">
+                <label><i class="fas fa-store"></i> Seleccionar Tienda Destino</label>
+                <select id="shipStoreSelect" style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;"><option value="">Cargando tiendas...</option></select>
             </div>
+            <div class="form-group">
+                <label><i class="fas fa-box"></i> Producto a Enviar</label>
+                <select id="shipProductSelect" style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;"><option value="">Cargando productos...</option></select>
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-cubes"></i> Cantidad a Enviar</label>
+                <input type="number" id="shipQuantity" min="1" value="1" style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;">
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-comment"></i> Nota / Explicación (Opcional)</label>
+                <textarea id="shipNote" placeholder="Ej: Reposición automática de stock..." style="width:100%;padding:12px;border-radius:8px;border:2px solid #e5e7eb;min-height:80px;"></textarea>
+            </div>
+            <button class="btn-primary" onclick="window.submitDirectShipment()" style="background:#10b981;">
+                <i class="fas fa-paper-plane"></i> Registrar Envío a Tienda
+            </button>
         </div>
     `;
-    
-    loadProductsData(category);
+    await populateShipmentSelects();
 };
 
-// ========== FUNCIONES DE PRODUCTOS ==========
-
-window.addProductToCategory = function(category) {
-    const modal = document.getElementById('addProductModal');
-    const title = document.getElementById('productModalTitle');
-    const categoriaInput = document.getElementById('productCategoria');
-    
-    const categoryNames = {
-        'confituras': 'Confituras',
-        'alimentos': 'Alimentos',
-        'utiles': 'Utiles del Hogar',
-        'otros': 'Otros',
-        'todos': 'Todos los Productos'
-    };
-    
-    title.innerHTML = `<i class="fas fa-plus-circle"></i> Nuevo Producto - ${categoryNames[category]}`;
-    categoriaInput.value = category;
-    
-    document.getElementById('productForm').reset();
-    document.getElementById('productError').style.display = 'none';
-    
-    modal.style.display = 'flex';
-};
-
-window.editProduct = function(productId) {
-    const modal = document.getElementById('editProductModal');
-    const title = document.getElementById('editProductModalTitle');
-    
-    // Buscar el producto
-    fetch(`${API_URL}/proveedor/productos`)
-        .then(response => response.json())
-        .then(productos => {
-            const producto = productos.find(p => p.id == productId);
-            if (producto) {
-                title.innerHTML = `<i class="fas fa-edit"></i> Editar Producto - ${producto.nombre}`;
-                
-                document.getElementById('editProductId').value = producto.id;
-                document.getElementById('editNombre').value = producto.nombre;
-                document.getElementById('editDescripcion').value = producto.descripcion;
-                document.getElementById('editPrecio').value = producto.precio;
-                document.getElementById('editCantidad').value = producto.cantidad;
-                document.getElementById('editUnidad').value = producto.unidad;
-                document.getElementById('editCategoria').value = producto.categoria;
-                
-                document.getElementById('editProductError').style.display = 'none';
-                modal.style.display = 'flex';
-            }
-        });
-};
-
-window.deleteProduct = async function(productId, productName) {
-    if (!confirm(`¿Estás seguro de eliminar el producto "${productName}"? Esta acción no se puede deshacer.`)) {
-        return;
-    }
-    
+async function populateShipmentSelects() {
     try {
-        const response = await fetch(`${API_URL}/proveedor/productos/${productId}`, {
-            method: 'DELETE'
-        });
-        
-        const data = await response.json();
-        
-        if (data.success) {
-            alert(`Producto "${productName}" eliminado correctamente`);
-            // Recargar la vista actual
-            const currentBreadcrumb = breadcrumb.textContent;
-            if (currentBreadcrumb.includes('Productos')) {
-                loadProductsData('todos');
-            }
-            loadStatistics();
-        } else {
-            alert('Error al eliminar el producto: ' + (data.error || 'Error desconocido'));
+        const [storesRes, productsRes] = await Promise.all([
+            fetch(`${API_URL}/proveedor/tiendas`),
+            fetch(`${API_URL}/proveedor/productos`)
+        ]);
+        const stores = await storesRes.json();
+        const products = await productsRes.json();
+
+        const storeSelect = document.getElementById('shipStoreSelect');
+        const productSelect = document.getElementById('shipProductSelect');
+        if (storeSelect) {
+            storeSelect.innerHTML = `<option value="">-- Selecciona una tienda --</option>` + stores.map(s => `<option value="${s.id}">${s.storename} (${s.username})</option>`).join('');
+        }
+        if (productSelect) {
+            productSelect.innerHTML = `<option value="">-- Selecciona un producto --</option>` + products.map(p => `<option value="${p.id}">${p.nombre} (Stock: ${p.cantidad} ${p.unidad})</option>`).join('');
         }
     } catch (error) {
-        alert('Error de conexión al eliminar producto');
+        console.error('Error cargando selects de envío:', error);
     }
-};
+}
 
-// ========== FUNCIONES DE TIENDAS ==========
+window.submitDirectShipment = async function() {
+    const tiendaId = parseInt(document.getElementById('shipStoreSelect').value);
+    const productoId = parseInt(document.getElementById('shipProductSelect').value);
+    const cantidad = parseInt(document.getElementById('shipQuantity').value);
+    const nota = document.getElementById('shipNote').value.trim();
 
-window.openAddStoreModal = function() {
-    const modal = document.getElementById('addStoreModal');
-    document.getElementById('storeForm').reset();
-    document.getElementById('storeError').style.display = 'none';
-    modal.style.display = 'flex';
-};
-
-window.deleteStore = async function(storeId, storeName) {
-    if (!confirm(`¿Estás seguro de eliminar la tienda "${storeName}"? Esta acción eliminará todas las solicitudes asociadas.`)) {
-        return;
+    if (!tiendaId || !productoId || !cantidad || cantidad < 1) {
+        return alert('Selecciona tienda, producto y una cantidad válida.');
     }
-    
+
     try {
-        const response = await fetch(`${API_URL}/proveedor/tiendas/${storeId}`, {
-            method: 'DELETE'
+        const response = await fetch(`${API_URL}/proveedor/envios-directos`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tiendaId, productoId, cantidad, nota })
         });
-        
         const data = await response.json();
-        
         if (data.success) {
-            alert(`Tienda "${storeName}" eliminada correctamente`);
-            loadStoresData();
-            loadStatistics();
+            alert(`Envío registrado correctamente a la tienda.`);
+            window.loadOperationsLogView();
         } else {
-            alert('Error al eliminar la tienda: ' + (data.error || 'Error desconocido'));
+            alert(data.error || 'Error al registrar envío');
         }
     } catch (error) {
-        alert('Error de conexión al eliminar tienda');
+        alert('Error de conexión al registrar envío');
     }
 };
 
-// ========== FUNCIONES DE SOLICITUDES (ACTUALIZADAS) ==========
-
-window.viewRequestDetails = function(requestId) {
-    const modal = document.getElementById('requestDetailsModal');
-    
-    fetch(`${API_URL}/proveedor/solicitudes`)
-        .then(response => response.json())
-        .then(requests => {
-            const request = requests.find(r => r.id == requestId);
-            if (request) {
-                // Agregar input oculto con el ID de la solicitud
-                if (!document.querySelector('#requestDetailsModal [data-request-id]')) {
-                    const hiddenInput = document.createElement('input');
-                    hiddenInput.type = 'hidden';
-                    hiddenInput.id = 'requestIdHidden';
-                    hiddenInput.setAttribute('data-request-id', request.id);
-                    hiddenInput.value = request.id;
-                    document.querySelector('#requestDetailsModal .modal-content').appendChild(hiddenInput);
-                } else {
-                    document.querySelector('#requestDetailsModal [data-request-id]').value = request.id;
-                }
-                
-                // Actualizar modal con información de la solicitud
-                document.getElementById('requestId').textContent = `#${request.id}`;
-                document.getElementById('requestStore').textContent = request.tiendaNombre;
-                document.getElementById('requestDate').textContent = new Date(request.fecha).toLocaleString();
-                document.getElementById('requestStatus').textContent = request.estado.toUpperCase();
-                document.getElementById('requestStatus').className = `status-${request.estado}`;
-                
-                // Productos solicitados
-                const productsList = document.getElementById('requestProductsList');
-                productsList.innerHTML = request.productos.map(p => {
-                    // Buscar producto aprobado si existe
-                    const productoAprobado = request.productosAprobados?.find(pa => pa.productoId === p.id);
-                    
-                    return `
-                        <div class="request-product-item" data-product-id="${p.id}">
-                            <div class="product-info">
-                                <strong>${p.nombre}</strong>
-                                <div class="product-details">
-                                    <div>Precio: $${p.precio?.toFixed(2) || '0.00'} por ${p.unidad || 'unidad'}</div>
-                                    <div>Solicitado: <strong>${p.cantidad}</strong> ${p.unidad || 'unidades'}</div>
-                                    ${request.estado === 'pendiente' || request.estado === 'modificada' ? 
-                                        `<div class="approve-section">
-                                            Aprobar: 
-                                            <input type="number" 
-                                                   id="approve-qty-${p.id}" 
-                                                   value="${productoAprobado ? productoAprobado.cantidadAprobada : p.cantidad}" 
-                                                   min="0" 
-                                                   max="${p.cantidad}" 
-                                                   style="width: 80px; padding: 6px; margin-left: 5px; border: 1px solid #ddd; border-radius: 4px;">
-                                            ${p.unidad || 'unidades'}
-                                        </div>` : 
-                                        productoAprobado ? 
-                                            `<div>Aprobado: <strong>${productoAprobado.cantidadAprobada}</strong> ${p.unidad || 'unidades'}</div>` : 
-                                            ''
-                                    }
-                                </div>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
-                
-                // Comentarios
-                document.getElementById('requestComments').value = request.comentarios || '';
-                
-                // Mostrar u ocultar botones según estado
-                const actionButtons = document.getElementById('requestActionButtons');
-                if (request.estado === 'pendiente' || request.estado === 'modificada') {
-                    actionButtons.style.display = 'flex';
-                } else {
-                    actionButtons.style.display = 'none';
-                }
-                
-                modal.style.display = 'flex';
-            }
-        });
+// ========== NUEVO: REGISTRO DE OPERACIONES ==========
+window.loadOperationsLogView = async function() {
+    breadcrumb.innerHTML = `<span class="breadcrumb-item" onclick="window.loadHomeView()" style="cursor:pointer;">Inicio</span><span class="breadcrumb-item active">Registro de Operaciones</span>`;
+    mainContent.innerHTML = `
+        ${renderBackButton('window.loadHomeView()', 'Volver al Inicio')}
+        <div class="section-header">
+            <h2><i class="fas fa-history"></i> Registro de Operaciones</h2>
+            <div class="header-actions">
+                <button class="btn-primary" onclick="window.loadOperationsLogView()" style="width:auto;padding:10px 20px;"><i class="fas fa-sync-alt"></i> Actualizar</button>
+            </div>
+        </div>
+        <div class="requests-container" id="operationsLogContainer"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i><h3>Cargando operaciones...</h3></div></div>
+    `;
+    await loadOperationsLog();
 };
 
-window.acceptRequest = async function() {
-    const requestIdInput = document.querySelector('#requestDetailsModal [data-request-id]');
-    if (!requestIdInput) {
-        alert('No se pudo encontrar el ID de la solicitud');
-        return;
+async function loadOperationsLog() {
+    try {
+        const response = await fetch(`${API_URL}/proveedor/registro-operaciones`);
+        const logs = await response.json();
+        const container = document.getElementById('operationsLogContainer');
+        if (!logs || logs.length === 0) {
+            container.innerHTML = `<div class="empty-state"><i class="fas fa-history"></i><h3>Sin operaciones registradas</h3></div>`;
+            return;
+        }
+        container.innerHTML = `<div class="requests-grid">` + logs.map(log => {
+            let icon = 'fa-info-circle', color = '#667eea';
+            if (log.tipo === 'envio_directo') { icon = 'fa-truck'; color = '#10b981'; }
+            else if (log.tipo === 'solicitud_aceptada') { icon = 'fa-check-circle'; color = '#10b981'; }
+            else if (log.tipo === 'solicitud_rechazada') { icon = 'fa-times-circle'; color = '#ef4444'; }
+            else if (log.tipo === 'solicitud_modificada') { icon = 'fa-edit'; color = '#3b82f6'; }
+            return `
+                <div class="request-card" style="border-left-color:${color};">
+                    <div class="request-header">
+                        <h4><i class="fas ${icon}" style="color:${color};"></i> ${log.titulo}</h4>
+                        <span class="request-date">${new Date(log.fecha).toLocaleString()}</span>
+                    </div>
+                    <p style="margin:10px 0;color:#374151;">${log.descripcion}</p>
+                    ${log.detalles ? `<div class="request-comments">${log.detalles}</div>` : ''}
+                </div>
+            `;
+        }).join('') + `</div>`;
+    } catch (error) {
+        document.getElementById('operationsLogContainer').innerHTML = `<div class="empty-state"><h3>Error cargando registro</h3></div>`;
     }
-    
-    const requestId = requestIdInput.value;
-    if (!requestId) return;
-    
-    // Obtener cantidades aprobadas
-    const productosAprobados = [];
-    let totalAprobado = 0;
-    
-    // Primero, obtener la solicitud original para las cantidades solicitadas
+}
+
+// ========== MODAL DE REVISAR SOLICITUD ==========
+window.viewRequestDetails = async function(requestId) {
+    currentRequestId = requestId;
     try {
         const response = await fetch(`${API_URL}/proveedor/solicitudes`);
         const requests = await response.json();
-        const originalRequest = requests.find(r => r.id == requestId);
-        
-        if (!originalRequest) {
-            alert('No se pudo encontrar la solicitud original');
-            return;
+        const request = requests.find(r => r.id == requestId);
+        if (!request) return alert('Solicitud no encontrada');
+
+        document.getElementById('requestId').textContent = `#${request.id}`;
+        document.getElementById('requestStore').textContent = request.tiendaNombre;
+        document.getElementById('requestDate').textContent = new Date(request.fecha).toLocaleString();
+        const statusEl = document.getElementById('requestStatus');
+        statusEl.textContent = request.estado.toUpperCase();
+        statusEl.className = `request-status status-${request.estado}`;
+
+        const list = document.getElementById('requestProductsList');
+        list.innerHTML = request.productos.map(p => {
+            const aprob = request.productosAprobados?.find(pa => pa.productoId == p.id);
+            const editable = (request.estado === 'pendiente' || request.estado === 'modificada');
+            return `
+                <div class="request-product-item" style="padding:12px;border-bottom:1px solid #e5e7eb;">
+                    <strong>${p.nombre}</strong>
+                    <div style="font-size:13px;color:#6b7280;margin-top:4px;">
+                        Precio: $${(p.precio||0).toFixed(2)} / ${p.unidad||'u'} • Solicitado: ${p.cantidad} ${p.unidad||'u'}
+                    </div>
+                    ${editable ? `
+                        <div style="margin-top:8px;">
+                            <label style="font-size:13px;font-weight:600;">Cantidad a Aprobar:</label>
+                            <input type="number" id="approve-qty-${p.id}" value="${aprob ? aprob.cantidadAprobada : p.cantidad}" min="0" max="${p.cantidad}" style="width:90px;padding:6px;margin-left:6px;border:1px solid #d1d5db;border-radius:6px;">
+                        </div>
+                    ` : aprob ? `<div style="margin-top:6px;color:#059669;font-size:13px;">Aprobado: <strong>${aprob.cantidadAprobada}</strong> ${p.unidad||'u'}</div>` : ''}
+                </div>
+            `;
+        }).join('');
+
+        document.getElementById('requestComments').value = request.comentarios || '';
+        document.getElementById('modifyReasonGroup').style.display = 'none';
+        document.getElementById('modifyReason').value = '';
+
+        const actions = document.getElementById('requestActionButtons');
+        actions.style.display = (request.estado === 'pendiente' || request.estado === 'modificada') ? 'flex' : 'none';
+
+        document.getElementById('requestDetailsModal').style.display = 'flex';
+    } catch (error) {
+        alert('Error al cargar los detalles de la solicitud');
+    }
+};
+
+// ========== ACEPTAR / RECHAZAR / MODIFICAR ==========
+window.acceptRequest = async function() {
+    if (!currentRequestId) return;
+    const requests = await (await fetch(`${API_URL}/proveedor/solicitudes`)).json();
+    const original = requests.find(r => r.id == currentRequestId);
+    if (!original) return alert('Solicitud no encontrada');
+
+    const productosAprobados = [];
+    for (const p of original.productos) {
+        const input = document.getElementById(`approve-qty-${p.id}`);
+        if (input) {
+            const cant = parseInt(input.value) || 0;
+            if (cant > 0) productosAprobados.push({ productoId: p.id, cantidadSolicitada: p.cantidad, cantidadAprobada: cant });
         }
-        
-        // Recorrer productos originales para obtener cantidades solicitadas
-        for (const productoOriginal of originalRequest.productos) {
-            const cantidadAprobadaInput = document.getElementById(`approve-qty-${productoOriginal.id}`);
-            if (cantidadAprobadaInput) {
-                const cantidadAprobada = parseInt(cantidadAprobadaInput.value) || 0;
-                
-                if (cantidadAprobada > 0) {
-                    productosAprobados.push({
-                        productoId: productoOriginal.id,
-                        cantidadSolicitada: productoOriginal.cantidad,
-                        cantidadAprobada: cantidadAprobada
-                    });
-                    totalAprobado += cantidadAprobada;
-                }
-            }
-        }
-        
-        if (productosAprobados.length === 0) {
-            alert('Debe aprobar al menos una cantidad para algún producto');
-            return;
-        }
-        
-        const comentarios = document.getElementById('requestComments').value || 'Solicitud aceptada por el proveedor';
-        
-        const updateResponse = await fetch(`${API_URL}/proveedor/solicitudes/${requestId}`, {
+    }
+    if (productosAprobados.length === 0) return alert('Debe aprobar al menos un producto');
+
+    const comentarios = document.getElementById('requestComments').value || 'Solicitud aceptada';
+    try {
+        const res = await fetch(`${API_URL}/proveedor/solicitudes/${currentRequestId}`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                estado: 'aceptada',
-                comentarios,
-                productosAprobados
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: 'aceptada', comentarios, productosAprobados })
         });
-        
-        const data = await updateResponse.json();
-        
+        const data = await res.json();
         if (data.success) {
             alert('Solicitud aceptada correctamente');
             document.getElementById('requestDetailsModal').style.display = 'none';
             loadRequestsData();
             loadStatistics();
-            
-            // Limpiar datos del modal
-            document.getElementById('requestProductsList').innerHTML = '';
-            document.getElementById('requestComments').value = '';
-        } else if (data.productosNoDisponibles) {
-            // Mostrar productos con stock insuficiente
-            let mensaje = 'Stock insuficiente para los siguientes productos:\n\n';
-            data.productosNoDisponibles.forEach(p => {
-                mensaje += `• Producto ID ${p.productoId}: Solicitado ${p.cantidadSolicitada}, Disponible ${p.cantidadDisponible}\n`;
-            });
-            mensaje += '\nPor favor, modifique las cantidades.';
-            alert(mensaje);
         } else {
-            alert('Error al aceptar solicitud: ' + (data.error || 'Error desconocido'));
+            alert(data.error || 'Error al aceptar');
         }
-    } catch (error) {
-        console.error('Error al aceptar solicitud:', error);
-        alert('Error de conexión al aceptar solicitud');
-    }
+    } catch (e) { alert('Error de conexión'); }
 };
 
 window.rejectRequest = async function() {
-    const requestIdInput = document.querySelector('#requestDetailsModal [data-request-id]');
-    if (!requestIdInput) {
-        alert('No se pudo encontrar el ID de la solicitud');
-        return;
-    }
-    
-    const requestId = requestIdInput.value;
-    if (!requestId) return;
-    
-    const comentarios = document.getElementById('requestComments').value || 'Solicitud rechazada por el proveedor';
-    
-    if (!confirm('¿Está seguro de rechazar esta solicitud?')) {
-        return;
-    }
-    
+    if (!currentRequestId) return;
+    const comentarios = document.getElementById('requestComments').value || 'Solicitud rechazada';
+    if (!confirm('¿Rechazar esta solicitud?')) return;
     try {
-        const response = await fetch(`${API_URL}/proveedor/solicitudes/${requestId}`, {
+        const res = await fetch(`${API_URL}/proveedor/solicitudes/${currentRequestId}`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                estado: 'rechazada',
-                comentarios
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: 'rechazada', comentarios })
         });
-        
-        const data = await response.json();
-        
+        const data = await res.json();
         if (data.success) {
-            alert('Solicitud rechazada correctamente');
+            alert('Solicitud rechazada');
             document.getElementById('requestDetailsModal').style.display = 'none';
             loadRequestsData();
             loadStatistics();
-            
-            // Limpiar datos del modal
-            document.getElementById('requestProductsList').innerHTML = '';
-            document.getElementById('requestComments').value = '';
-        } else {
-            alert('Error al rechazar solicitud: ' + (data.error || 'Error desconocido'));
         }
-    } catch (error) {
-        console.error('Error al rechazar solicitud:', error);
-        alert('Error de conexión al rechazar solicitud');
-    }
+    } catch (e) { alert('Error de conexión'); }
+};
+
+window.showModifyReason = function() {
+    const group = document.getElementById('modifyReasonGroup');
+    group.style.display = group.style.display === 'none' ? 'block' : 'none';
 };
 
 window.modifyRequest = async function() {
-    const requestIdInput = document.querySelector('#requestDetailsModal [data-request-id]');
-    if (!requestIdInput) {
-        alert('No se pudo encontrar el ID de la solicitud');
-        return;
-    }
-    
-    const requestId = requestIdInput.value;
-    if (!requestId) return;
-    
-    // Obtener cantidades modificadas
+    if (!currentRequestId) return;
+    const motivo = document.getElementById('modifyReason').value.trim();
+    if (!motivo) return alert('Por favor escribe el motivo de la modificación');
+
+    const requests = await (await fetch(`${API_URL}/proveedor/solicitudes`)).json();
+    const original = requests.find(r => r.id == currentRequestId);
+    if (!original) return alert('Solicitud no encontrada');
+
     const productosAprobados = [];
-    let totalModificado = 0;
-    
-    // Primero, obtener la solicitud original
+    let total = 0;
+    for (const p of original.productos) {
+        const input = document.getElementById(`approve-qty-${p.id}`);
+        if (input) {
+            const cant = parseInt(input.value) || 0;
+            productosAprobados.push({ productoId: p.id, cantidadSolicitada: p.cantidad, cantidadAprobada: cant });
+            total += cant;
+        }
+    }
+    if (total === 0) return alert('Debe aprobar alguna cantidad');
+
     try {
-        const response = await fetch(`${API_URL}/proveedor/solicitudes`);
-        const requests = await response.json();
-        const originalRequest = requests.find(r => r.id == requestId);
-        
-        if (!originalRequest) {
-            alert('No se pudo encontrar la solicitud original');
-            return;
-        }
-        
-        for (const productoOriginal of originalRequest.productos) {
-            const cantidadAprobadaInput = document.getElementById(`approve-qty-${productoOriginal.id}`);
-            if (cantidadAprobadaInput) {
-                const cantidadAprobada = parseInt(cantidadAprobadaInput.value) || 0;
-                
-                productosAprobados.push({
-                    productoId: productoOriginal.id,
-                    cantidadSolicitada: productoOriginal.cantidad,
-                    cantidadAprobada: cantidadAprobada
-                });
-                totalModificado += cantidadAprobada;
-            }
-        }
-        
-        if (totalModificado === 0) {
-            alert('Debe aprobar al menos alguna cantidad para los productos');
-            return;
-        }
-        
-        const comentarios = document.getElementById('requestComments').value || 'Solicitud modificada por el proveedor';
-        
-        const updateResponse = await fetch(`${API_URL}/proveedor/solicitudes/${requestId}`, {
+        const res = await fetch(`${API_URL}/proveedor/solicitudes/${currentRequestId}`, {
             method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                estado: 'modificada',
-                comentarios,
-                productosAprobados
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: 'modificada', comentarios: motivo, productosAprobados })
         });
-        
-        const data = await updateResponse.json();
-        
+        const data = await res.json();
         if (data.success) {
-            alert('Solicitud modificada correctamente');
+            alert('Solicitud modificada con explicación registrada');
             document.getElementById('requestDetailsModal').style.display = 'none';
             loadRequestsData();
             loadStatistics();
-            
-            // Limpiar datos del modal
-            document.getElementById('requestProductsList').innerHTML = '';
-            document.getElementById('requestComments').value = '';
-        } else if (data.productosNoDisponibles) {
-            alert('Stock insuficiente para algunas cantidades modificadas');
         } else {
-            alert('Error al modificar solicitud: ' + (data.error || 'Error desconocido'));
+            alert(data.error || 'Error al modificar');
         }
-    } catch (error) {
-        console.error('Error al modificar solicitud:', error);
-        alert('Error de conexión al modificar solicitud');
+    } catch (e) { alert('Error de conexión'); }
+};
+
+// ========== PRODUCTOS / TIENDAS / SOLICITUDES DATA ==========
+window.addProductToCategory = function(category) {
+    const names = { confituras:'Confituras', alimentos:'Alimentos', utiles:'Utiles del Hogar', otros:'Otros', todos:'Todos' };
+    document.getElementById('productModalTitle').innerHTML = `<i class="fas fa-plus-circle"></i> Nuevo Producto - ${names[category]}`;
+    document.getElementById('productCategoria').value = category;
+    document.getElementById('productForm').reset();
+    document.getElementById('productError').style.display = 'none';
+    document.getElementById('addProductModal').style.display = 'flex';
+};
+
+window.editProduct = async function(productId) {
+    const productos = await (await fetch(`${API_URL}/proveedor/productos`)).json();
+    const p = productos.find(x => x.id == productId);
+    if (!p) return;
+    document.getElementById('editProductModalTitle').innerHTML = `<i class="fas fa-edit"></i> Editar: ${p.nombre}`;
+    document.getElementById('editProductId').value = p.id;
+    document.getElementById('editNombre').value = p.nombre;
+    document.getElementById('editDescripcion').value = p.descripcion || '';
+    document.getElementById('editPrecio').value = p.precio;
+    document.getElementById('editCantidad').value = p.cantidad;
+    document.getElementById('editUnidad').value = p.unidad;
+    document.getElementById('editCategoria').value = p.categoria;
+    document.getElementById('editProductError').style.display = 'none';
+    document.getElementById('editProductModal').style.display = 'flex';
+};
+
+window.deleteProduct = async function(id, name) {
+    if (!confirm(`¿Eliminar "${name}"?`)) return;
+    const res = await fetch(`${API_URL}/proveedor/productos/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.success) {
+        alert('Producto eliminado');
+        loadProductsData('todos');
+        loadStatistics();
     }
 };
 
-function filterRequests() {
-    const status = document.getElementById('filterStatus').value;
-    
-    // Si es "todos", simplemente mostrar todo y salir
-    if (status === 'todos') {
-        document.querySelectorAll('.request-card').forEach(card => {
-            card.style.display = 'block';
-        });
-        return;
+window.openAddStoreModal = function() {
+    document.getElementById('storeForm').reset();
+    document.getElementById('storeError').style.display = 'none';
+    document.getElementById('addStoreModal').style.display = 'flex';
+};
+
+window.deleteStore = async function(id, name) {
+    if (!confirm(`¿Eliminar tienda "${name}"?`)) return;
+    const res = await fetch(`${API_URL}/proveedor/tiendas/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.success) {
+        alert('Tienda eliminada');
+        loadStoresData();
+        loadStatistics();
     }
-    
-    // Si es un estado específico, recargar datos del servidor
-    loadRequestsDataWithFilter(status);
-}
+};
 
-// Nueva función para filtrar desde el servidor
-async function loadRequestsDataWithFilter(status) {
-    try {
-        const response = await fetch(`${API_URL}/proveedor/solicitudes`);
-        const allRequests = await response.json();
-        
-        // Filtrar en el cliente
-        const filteredRequests = status === 'todos' 
-            ? allRequests 
-            : allRequests.filter(r => r.estado === status);
-        
-        displayRequestsData(filteredRequests);
-        
-        // Actualizar contador en el select
-        const filterSelect = document.getElementById('filterStatus');
-        if (filterSelect) {
-            const currentFilter = filterSelect.value;
-            if (currentFilter !== status) {
-                filterSelect.value = status;
-            }
-        }
-    } catch (error) {
-        console.error('Error cargando solicitudes filtradas:', error);
-    }
-}
-
-// ========== FUNCIONES DE CARGA DE DATOS ==========
-
+// ========== CARGA DE DATOS ==========
 async function loadStatistics() {
     try {
-        const response = await fetch(`${API_URL}/proveedor/estadisticas`);
-        const stats = await response.json();
-        
-        if (document.getElementById('totalProducts')) {
-            document.getElementById('totalProducts').textContent = stats.totalProductos;
-        }
-        if (document.getElementById('totalStores')) {
-            document.getElementById('totalStores').textContent = stats.totalTiendas;
-        }
-        if (document.getElementById('pendingRequests')) {
-            document.getElementById('pendingRequests').textContent = stats.solicitudesPendientes;
-        }
-        if (document.getElementById('lowStock')) {
-            document.getElementById('lowStock').textContent = stats.productosBajoStock;
-        }
-        
-        // Actualizar badge de solicitudes
+        const stats = await (await fetch(`${API_URL}/proveedor/estadisticas`)).json();
+        if (document.getElementById('totalProducts')) document.getElementById('totalProducts').textContent = stats.totalProductos;
+        if (document.getElementById('totalStores')) document.getElementById('totalStores').textContent = stats.totalTiendas;
+        if (document.getElementById('pendingRequests')) document.getElementById('pendingRequests').textContent = stats.solicitudesPendientes;
+        if (document.getElementById('lowStock')) document.getElementById('lowStock').textContent = stats.productosBajoStock;
         const badge = document.getElementById('requestsBadge');
-        if (badge) {
-            badge.textContent = stats.solicitudesPendientes;
-        }
-    } catch (error) {
-        console.error('Error cargando estadísticas:', error);
-    }
+        if (badge) badge.textContent = stats.solicitudesPendientes;
+    } catch(e) {}
 }
 
 async function loadProductsData(category = 'todos') {
-    try {
-        const response = await fetch(`${API_URL}/proveedor/productos`);
-        const productos = await response.json();
-        
-        const productosFiltrados = category === 'todos' 
-            ? productos 
-            : productos.filter(p => p.categoria === category);
-        
-        displayProductsData(productosFiltrados, category);
-    } catch (error) {
-        console.error('Error cargando productos:', error);
-        showProductsError(category, error.message);
-    }
+    const productos = await (await fetch(`${API_URL}/proveedor/productos`)).json();
+    const filtrados = category === 'todos' ? productos : productos.filter(p => p.categoria === category);
+    displayProductsData(filtrados, category);
 }
 
 function displayProductsData(productos, category) {
     const container = document.getElementById('productsListContainer');
     if (!container) return;
-    
-    const categoryNames = {
-        'confituras': 'Confituras',
-        'alimentos': 'Alimentos',
-        'utiles': 'Utiles del Hogar',
-        'otros': 'Otros',
-        'todos': 'Todos los Productos'
-    };
-    
     if (!productos || productos.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-box-open"></i>
-                <h3>No hay productos</h3>
-                <p>No hay productos en la categoría "${categoryNames[category]}"</p>
-                <button class="btn-primary" onclick="window.addProductToCategory('${category}')" style="width: auto; margin-top: 20px; padding: 10px 20px;">
-                    <i class="fas fa-plus"></i> Agregar primer producto
-                </button>
-            </div>
-        `;
+        container.innerHTML = `<div class="empty-state"><i class="fas fa-box-open"></i><h3>No hay productos</h3></div>`;
         return;
     }
-    
-    container.innerHTML = productos.map(producto => `
+    const names = { confituras:'Confituras', alimentos:'Alimentos', utiles:'Utiles del Hogar', otros:'Otros' };
+    container.innerHTML = productos.map(p => `
         <div class="product-card">
-            <div class="product-category">
-                ${categoryNames[producto.categoria] || 'Otros'}
-            </div>
-            
+            <div class="product-category">${names[p.categoria] || 'Otros'}</div>
             <div class="product-header">
-                <div class="product-name">${producto.nombre || 'Sin nombre'}</div>
-                <div class="product-price">$${producto.precio ? producto.precio.toFixed(2) : '0.00'}</div>
+                <div class="product-name">${p.nombre}</div>
+                <div class="product-price">$${(p.precio||0).toFixed(2)}</div>
             </div>
-            
-            <div class="product-description">${producto.descripcion || 'Sin descripción'}</div>
-            
+            <div class="product-description">${p.descripcion || ''}</div>
             <div class="product-meta">
-                <span>
-                    <i class="fas fa-cube"></i>
-                    ${producto.cantidad || 0} ${producto.unidad || 'unidades'}
-                </span>
-                <span class="stock-badge ${producto.cantidad < 5 ? 'stock-low' : producto.cantidad < 10 ? 'stock-medium' : 'stock-high'}">
-                    ${producto.cantidad < 5 ? 'Bajo Stock' : producto.cantidad < 10 ? 'Stock Medio' : 'Disponible'}
-                </span>
-                <span>
-                    <i class="fas fa-calendar"></i>
-                    ${producto.fecha ? new Date(producto.fecha).toLocaleDateString() : 'Sin fecha'}
-                </span>
+                <span><i class="fas fa-cube"></i> ${p.cantidad||0} ${p.unidad||'u'}</span>
             </div>
-            
             <div class="product-actions">
-                <button class="btn-small" onclick="window.editProduct(${producto.id})">
-                    <i class="fas fa-edit"></i> Editar
-                </button>
-                <button class="btn-small btn-danger" onclick="window.deleteProduct(${producto.id}, '${producto.nombre}')">
-                    <i class="fas fa-trash"></i> Eliminar
-                </button>
+                <button class="btn-small" onclick="window.editProduct(${p.id})"><i class="fas fa-edit"></i> Editar</button>
+                <button class="btn-small btn-danger" onclick="window.deleteProduct(${p.id}, '${p.nombre.replace(/'/g,"\\'")}')"><i class="fas fa-trash"></i> Eliminar</button>
             </div>
         </div>
     `).join('');
 }
 
 async function loadStoresData() {
-    try {
-        const response = await fetch(`${API_URL}/proveedor/tiendas`);
-        const tiendas = await response.json();
-        displayStoresData(tiendas);
-    } catch (error) {
-        console.error('Error cargando tiendas:', error);
-        showStoresError(error.message);
-    }
-}
-
-function displayStoresData(tiendas) {
+    const tiendas = await (await fetch(`${API_URL}/proveedor/tiendas`)).json();
     const container = document.getElementById('storesListContainer');
-    if (!container) return;
-    
-    if (!tiendas || tiendas.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-store-slash"></i>
-                <h3>No hay tiendas registradas</h3>
-                <p>Aún no has creado ninguna tienda</p>
-                <button class="btn-primary" onclick="window.openAddStoreModal()" style="width: auto; margin-top: 20px; padding: 10px 20px;">
-                    <i class="fas fa-plus"></i> Crear primera tienda
-                </button>
-            </div>
-        `;
+    if (!tiendas.length) {
+        container.innerHTML = `<div class="empty-state"><i class="fas fa-store-slash"></i><h3>Sin tiendas</h3></div>`;
         return;
     }
-    
-    container.innerHTML = tiendas.map(tienda => `
+    container.innerHTML = tiendas.map(t => `
         <div class="store-card">
             <div class="store-header">
-                <div class="store-name">${tienda.storename || 'Sin nombre'}</div>
-                <div class="store-status ${tienda.activa ? 'active' : 'inactive'}">
-                    ${tienda.activa ? 'Activa' : 'Inactiva'}
-                </div>
+                <div class="store-name">${t.storename}</div>
+                <div class="store-status active">Activa</div>
             </div>
-            
-            <div class="store-info">
-                <strong>Usuario:</strong> ${tienda.username || 'N/A'}<br>
-                <strong>Contraseña:</strong> ${tienda.password || 'N/A'}<br>
-                <strong>ID:</strong> ${tienda.id || 'N/A'}
-            </div>
-            
-            <div class="store-meta">
-                <span>
-                    <i class="fas fa-calendar"></i>
-                    ${tienda.fechaCreacion ? new Date(tienda.fechaCreacion).toLocaleDateString() : 'Sin fecha'}
-                </span>
-            </div>
-            
+            <div class="store-info"><strong>Usuario:</strong> ${t.username}<br><strong>ID:</strong> ${t.id}</div>
             <div class="store-actions">
-                <button class="btn-small btn-danger" onclick="window.deleteStore(${tienda.id}, '${tienda.storename}')">
-                    <i class="fas fa-trash"></i> Eliminar Tienda
-                </button>
+                <button class="btn-small btn-danger" onclick="window.deleteStore(${t.id}, '${t.storename}')"><i class="fas fa-trash"></i> Eliminar</button>
             </div>
         </div>
     `).join('');
 }
 
 async function loadRequestsData() {
-    try {
-        const response = await fetch(`${API_URL}/proveedor/solicitudes`);
-        const solicitudes = await response.json();
-        displayRequestsData(solicitudes);
-    } catch (error) {
-        console.error('Error cargando solicitudes:', error);
-        showRequestsError(error.message);
-    }
+    const solicitudes = await (await fetch(`${API_URL}/proveedor/solicitudes`)).json();
+    displayRequestsData(solicitudes);
 }
 
 function displayRequestsData(solicitudes) {
     const container = document.getElementById('requestsContainer');
-    if (!container) return;
-    
     if (!solicitudes || solicitudes.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-clipboard-check"></i>
-                <h3>No hay solicitudes</h3>
-                <p>No hay solicitudes pendientes de tiendas</p>
-            </div>
-        `;
+        container.innerHTML = `<div class="empty-state"><i class="fas fa-clipboard-check"></i><h3>Sin solicitudes</h3></div>`;
         return;
     }
-    
-    // Ordenar por fecha (más recientes primero)
-    const solicitudesOrdenadas = [...solicitudes].sort((a, b) => 
-        new Date(b.fecha) - new Date(a.fecha)
-    );
-    
-    container.innerHTML = solicitudesOrdenadas.map(solicitud => {
-        const statusClass = `status-${solicitud.estado}`;
-        const totalProductos = solicitud.productos.reduce((sum, p) => sum + p.cantidad, 0);
-        const fechaFormateada = new Date(solicitud.fecha).toLocaleString();
-        
-        return `
-            <div class="request-card" data-status="${solicitud.estado}">
-                <div class="request-header">
-                    <div class="request-info">
-                        <h3>Solicitud #${solicitud.id}</h3>
-                        <div class="request-meta">
-                            <span><i class="fas fa-store"></i> ${solicitud.tiendaNombre}</span>
-                            <span><i class="fas fa-calendar"></i> ${fechaFormateada}</span>
-                            <span><i class="fas fa-cube"></i> ${totalProductos} productos</span>
-                            <span><i class="fas fa-money-bill-wave"></i> $${solicitud.total?.toFixed(2) || '0.00'}</span>
-                        </div>
-                    </div>
-                    <div class="request-status ${statusClass}">
-                        ${solicitud.estado.toUpperCase()}
+    const ordenadas = [...solicitudes].sort((a,b) => new Date(b.fecha) - new Date(a.fecha));
+    container.innerHTML = ordenadas.map(s => `
+        <div class="request-card">
+            <div class="request-header">
+                <div class="request-info">
+                    <h3>Solicitud #${s.id}</h3>
+                    <div class="request-meta">
+                        <span><i class="fas fa-store"></i> ${s.tiendaNombre}</span>
+                        <span><i class="fas fa-calendar"></i> ${new Date(s.fecha).toLocaleString()}</span>
+                        <span><i class="fas fa-money-bill-wave"></i> $${(s.total||0).toFixed(2)}</span>
                     </div>
                 </div>
-                
-                <div class="request-products">
-                    ${solicitud.productos.slice(0, 2).map(p => `
-                        <span class="product-tag">${p.nombre} (${p.cantidad} ${p.unidad})</span>
-                    `).join('')}
-                    ${solicitud.productos.length > 2 ? 
-                        `<span class="product-tag">+${solicitud.productos.length - 2} más</span>` : 
-                        ''
-                    }
-                </div>
-                
-                ${solicitud.comentarios ? `
-                    <div class="request-comments">
-                        <i class="fas fa-comment"></i> ${solicitud.comentarios}
-                    </div>
-                ` : ''}
-                
-                ${solicitud.estado === 'pendiente' || solicitud.estado === 'modificada' ? `
-                    <div class="request-actions">
-                        <button class="btn-small btn-primary" onclick="window.viewRequestDetails(${solicitud.id})">
-                            <i class="fas fa-eye"></i> Revisar Solicitud
-                        </button>
-                    </div>
-                ` : ''}
+                <div class="request-status status-${s.estado}">${s.estado.toUpperCase()}</div>
             </div>
-        `;
-    }).join('');
+            <div class="request-products">
+                ${s.productos.slice(0,3).map(p => `<span class="product-tag">${p.nombre} (${p.cantidad} ${p.unidad||'u'})</span>`).join('')}
+            </div>
+            <div class="request-actions">
+                <button class="btn-small btn-primary" onclick="window.viewRequestDetails(${s.id})">
+                    <i class="fas fa-eye"></i> Revisar Solicitud
+                </button>
+            </div>
+        </div>
+    `).join('');
 }
 
-// ========== CONFIGURACIÓN DE FORMULARIOS ==========
+function filterRequests() {
+    const status = document.getElementById('filterStatus').value;
+    document.querySelectorAll('.request-card').forEach(card => {
+        if (status === 'todos') card.style.display = 'block';
+        else card.style.display = card.querySelector('.request-status')?.textContent.toLowerCase().includes(status) ? 'block' : 'none';
+    });
+}
 
+// ========== FORMULARIOS ==========
 document.addEventListener('DOMContentLoaded', () => {
-    // Formulario para agregar tienda
     const storeForm = document.getElementById('storeForm');
     if (storeForm) {
-        storeForm.addEventListener('submit', async function(e) {
+        storeForm.addEventListener('submit', async e => {
             e.preventDefault();
-            
-            const storeName = document.getElementById('storeName').value;
+            const storename = document.getElementById('storeName').value;
             const username = document.getElementById('storeUsername').value;
             const password = document.getElementById('storePassword').value;
-            const confirmPassword = document.getElementById('storeConfirmPassword').value;
-            
-            if (password !== confirmPassword) {
-                const errorElement = document.getElementById('storeError');
-                errorElement.textContent = 'Las contraseñas no coinciden';
-                errorElement.style.display = 'block';
+            const confirm = document.getElementById('storeConfirmPassword').value;
+            if (password !== confirm) {
+                const err = document.getElementById('storeError');
+                err.textContent = 'Las contraseñas no coinciden';
+                err.style.display = 'block';
                 return;
             }
-            
-            try {
-                const response = await fetch(`${API_URL}/proveedor/tiendas`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        storename: storeName,
-                        username,
-                        password
-                    })
-                });
-                
-                const data = await response.json();
-                
-                if (data.success) {
-                    document.getElementById('addStoreModal').style.display = 'none';
-                    loadStoresData();
-                    loadStatistics();
-                    alert(`Tienda "${storeName}" creada exitosamente\nUsuario: ${username}\nContraseña: ${password}`);
-                } else {
-                    const errorElement = document.getElementById('storeError');
-                    errorElement.textContent = data.error || 'Error al crear tienda';
-                    errorElement.style.display = 'block';
-                }
-            } catch (error) {
-                const errorElement = document.getElementById('storeError');
-                errorElement.textContent = 'Error de conexión con el servidor';
-                errorElement.style.display = 'block';
+            const res = await fetch(`${API_URL}/proveedor/tiendas`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ storename, username, password })
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('addStoreModal').style.display = 'none';
+                loadStoresData();
+                loadStatistics();
+                alert('Tienda creada');
+            } else {
+                const err = document.getElementById('storeError');
+                err.textContent = data.error || 'Error';
+                err.style.display = 'block';
             }
         });
     }
-    
-    // Formulario para agregar producto
+
     const productForm = document.getElementById('productForm');
     if (productForm) {
-        productForm.addEventListener('submit', async function(e) {
+        productForm.addEventListener('submit', async e => {
             e.preventDefault();
-            
-            if (!isAuthenticated) {
-                alert('Debes iniciar sesión primero');
-                return;
-            }
-            
             const producto = {
                 nombre: document.getElementById('nombre').value,
                 descripcion: document.getElementById('descripcion').value,
@@ -1114,45 +696,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 unidad: document.getElementById('unidad').value,
                 categoria: document.getElementById('productCategoria').value
             };
-            
-            try {
-                const response = await fetch(`${API_URL}/proveedor/productos`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(producto)
-                });
-                
-                if (response.ok) {
-                    document.getElementById('addProductModal').style.display = 'none';
-                    productForm.reset();
-                    
-                    // Recargar la vista actual
-                    const currentCategory = producto.categoria;
-                    loadProductsData(currentCategory);
-                    loadStatistics();
-                    alert('Producto agregado exitosamente');
-                } else {
-                    const errorElement = document.getElementById('productError');
-                    errorElement.textContent = 'Error al guardar producto';
-                    errorElement.style.display = 'block';
-                }
-            } catch (error) {
-                const errorElement = document.getElementById('productError');
-                errorElement.textContent = 'Error de conexión con el servidor';
-                errorElement.style.display = 'block';
+            const res = await fetch(`${API_URL}/proveedor/productos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(producto)
+            });
+            if (res.ok) {
+                document.getElementById('addProductModal').style.display = 'none';
+                loadProductsData(producto.categoria);
+                loadStatistics();
+                alert('Producto agregado');
             }
         });
     }
-    
-    // Formulario para editar producto
+
     const editProductForm = document.getElementById('editProductForm');
     if (editProductForm) {
-        editProductForm.addEventListener('submit', async function(e) {
+        editProductForm.addEventListener('submit', async e => {
             e.preventDefault();
-            
-            const productoId = document.getElementById('editProductId').value;
+            const id = document.getElementById('editProductId').value;
             const producto = {
                 nombre: document.getElementById('editNombre').value,
                 descripcion: document.getElementById('editDescripcion').value,
@@ -1161,194 +723,57 @@ document.addEventListener('DOMContentLoaded', () => {
                 unidad: document.getElementById('editUnidad').value,
                 categoria: document.getElementById('editCategoria').value
             };
-            
-            try {
-                const response = await fetch(`${API_URL}/proveedor/productos/${productoId}`, {
-                    method: 'PUT',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(producto)
-                });
-                
-                const data = await response.json();
-                
-                if (data.success) {
-                    document.getElementById('editProductModal').style.display = 'none';
-                    loadProductsData('todos');
-                    loadStatistics();
-                    alert('Producto actualizado exitosamente');
-                } else {
-                    const errorElement = document.getElementById('editProductError');
-                    errorElement.textContent = data.error || 'Error al actualizar producto';
-                    errorElement.style.display = 'block';
-                }
-            } catch (error) {
-                const errorElement = document.getElementById('editProductError');
-                errorElement.textContent = 'Error de conexión con el servidor';
-                errorElement.style.display = 'block';
+            const res = await fetch(`${API_URL}/proveedor/productos/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(producto)
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('editProductModal').style.display = 'none';
+                loadProductsData('todos');
+                loadStatistics();
+                alert('Producto actualizado');
             }
         });
     }
-    
-    // Cerrar modales
+
     document.querySelectorAll('.close-modal').forEach(btn => {
-        btn.addEventListener('click', function() {
-            document.querySelectorAll('.modal').forEach(modal => {
-                modal.style.display = 'none';
-                // Limpiar datos del modal de solicitudes
-                if (modal.id === 'requestDetailsModal') {
-                    document.getElementById('requestProductsList').innerHTML = '';
-                    document.getElementById('requestComments').value = '';
-                    const hiddenInput = document.querySelector('#requestDetailsModal [data-request-id]');
-                    if (hiddenInput) hiddenInput.value = '';
-                }
-            });
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.modal').forEach(m => m.style.display = 'none');
         });
     });
-    
-    // Cerrar modales al hacer clic fuera
+
     document.querySelectorAll('.modal').forEach(modal => {
-        modal.addEventListener('click', function(e) {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-                // Limpiar datos del modal de solicitudes
-                if (modal.id === 'requestDetailsModal') {
-                    document.getElementById('requestProductsList').innerHTML = '';
-                    document.getElementById('requestComments').value = '';
-                    const hiddenInput = document.querySelector('#requestDetailsModal [data-request-id]');
-                    if (hiddenInput) hiddenInput.value = '';
-                }
-            }
+        modal.addEventListener('click', e => {
+            if (e.target === modal) modal.style.display = 'none';
         });
     });
 });
 
-// ========== FUNCIONES AUXILIARES ==========
-
-function showProductsError(category, message) {
-    const container = document.getElementById('productsListContainer');
-    if (container) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-exclamation-triangle"></i>
-                <h3>Error al cargar productos</h3>
-                <p>${message}</p>
-                <button onclick="window.loadProductsData('${category}')" class="btn-primary" style="width: auto; margin-top: 20px; padding: 10px 20px;">
-                    <i class="fas fa-redo"></i> Reintentar
-                </button>
-            </div>
-        `;
-    }
-}
-
-function showStoresError(message) {
-    const container = document.getElementById('storesListContainer');
-    if (container) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-exclamation-triangle"></i>
-                <h3>Error al cargar tiendas</h3>
-                <p>${message}</p>
-                <button onclick="window.loadStoresData()" class="btn-primary" style="width: auto; margin-top: 20px; padding: 10px 20px;">
-                    <i class="fas fa-redo"></i> Reintentar
-                </button>
-            </div>
-        `;
-    }
-}
-
-function showRequestsError(message) {
-    const container = document.getElementById('requestsContainer');
-    if (container) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-exclamation-triangle"></i>
-                <h3>Error al cargar solicitudes</h3>
-                <p>${message}</p>
-                <button onclick="window.loadRequestsData()" class="btn-primary" style="width: auto; margin-top: 20px; padding: 10px 20px;">
-                    <i class="fas fa-redo"></i> Reintentar
-                </button>
-            </div>
-        `;
-    }
-}
-
-// Actualizaciones periódicas
+// ========== PERIÓDICO Y PWA ==========
 function startPeriodicUpdates() {
     setInterval(() => {
-        if (isAuthenticated) {
-            checkConnection();
-            loadStatistics();
-            
-            // Si estamos en la vista de solicitudes, actualizar
-            if (document.querySelector('.breadcrumb-item.active')?.textContent === 'Solicitudes') {
-                loadRequestsData();
-            }
-        }
-    }, 30000); // Cada 30 segundos
+        if (!isAuthenticated) return;
+        checkConnection();
+        loadStatistics();
+    }, 30000);
 }
 
-// PWA Installation
-window.addEventListener('beforeinstallprompt', (e) => {
+window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
     deferredPrompt = e;
-    const installBtn = document.getElementById('installBtn');
-    if (installBtn) {
-        installBtn.style.display = 'block';
-        
-        installBtn.addEventListener('click', () => {
-            installBtn.style.display = 'none';
+    const btn = document.getElementById('installBtn');
+    if (btn) {
+        btn.style.display = 'block';
+        btn.addEventListener('click', () => {
+            btn.style.display = 'none';
             deferredPrompt.prompt();
-            deferredPrompt.userChoice.then(() => {
-                deferredPrompt = null;
-            });
+            deferredPrompt.userChoice.then(() => deferredPrompt = null);
         });
     }
 });
 
-// Service Worker
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js')
-        .then(() => console.log('Service Worker registrado'))
-        .catch(error => console.log('Error registrando SW:', error));
+    navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-
-// Función para probar rutas (debugging)
-window.testRoutes = async function() {
-    console.log('=== Probando rutas del servidor ===');
-    
-    const routes = [
-        { url: `${API_URL}/status`, name: 'Status' },
-        { url: `${API_URL}/proveedor/productos`, name: 'Productos Proveedor' },
-        { url: `${API_URL}/proveedor/tiendas`, name: 'Tiendas Proveedor' },
-        { url: `${API_URL}/proveedor/solicitudes`, name: 'Solicitudes Proveedor' },
-        { url: `${API_URL}/proveedor/estadisticas`, name: 'Estadísticas Proveedor' }
-    ];
-    
-    for (const route of routes) {
-        try {
-            const response = await fetch(route.url);
-            console.log(`${route.name} (${route.url}): ${response.status} ${response.statusText}`);
-        } catch (error) {
-            console.error(`${route.name} (${route.url}): ERROR - ${error.message}`);
-        }
-    }
-    
-    console.log('=== Fin de pruebas ===');
-};
-
-// Función para cargar CSS dinámicamente
-function loadStyles() {
-    // Solo cargar si no hay estilos ya aplicados
-    if (!document.querySelector('#proveedor-styles')) {
-        const link = document.createElement('link');
-        link.id = 'proveedor-styles';
-        link.rel = 'stylesheet';
-        link.href = 'styles.css'; // Archivo CSS externo
-        document.head.appendChild(link);
-    }
-}
-
-// Cargar estilos cuando el DOM esté listo
-document.addEventListener('DOMContentLoaded', loadStyles);
