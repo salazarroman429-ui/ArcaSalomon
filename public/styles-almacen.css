@@ -30,3 +30,72 @@
 @media (max-width: 768px) {
     .request-actions { flex-wrap: wrap; }
 }
+/* ===== NUEVOS ESTILOS ===== */
+.form-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+@media (max-width: 600px) {
+    .form-row { grid-template-columns: 1fr; }
+}
+.price-row, .margen-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+    font-size: 12px;
+    font-weight: 600;
+}
+.price-compra { color: #6b7280; background: #f3f4f6; padding: 3px 8px; border-radius: 12px; }
+.price-tienda { color: #1d4ed8; background: #dbeafe; padding: 3px 8px; border-radius: 12px; }
+.price-venta  { color: #be185d; background: #fce7f3; padding: 3px 8px; border-radius: 12px; }
+.margen-prov   { color: #065f46; background: #d1fae5; padding: 3px 8px; border-radius: 12px; }
+.margen-tienda { color: #92400e; background: #fef3c7; padding: 3px 8px; border-radius: 12px; }
+.card-panel {
+    background: white;
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    margin-bottom: 20px;
+}
+.semaforo-card {
+    background: white;
+    border-radius: var(--radius);
+    padding: 15px 20px;
+    box-shadow: var(--shadow);
+}
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-top: 10px;
+}
+.data-table th, .data-table td {
+    padding: 8px;
+    border-bottom: 1px solid var(--gray-light);
+    text-align: left;
+}
+.data-table th { background: #f3f4f6; font-weight: 700; }
+.check-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 6px;
+    background: #f8fafc;
+    cursor: pointer;
+}
+.ship-product-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--gray-light);
+    flex-wrap: wrap;
+}
+.qty-control { display: inline-flex; align-items: center; gap: 4px; }
+.qty-control input { width: 60px; text-align: center; padding: 6px; border: 2px solid var(--gray-light); border-radius: 6px; }
+.qty-btn { background: #e5e7eb; border: none; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; font-weight: 700; }
+.qty-btn:hover { background: #d1d5db; }
+.request-product-item { padding: 10px 0; border-bottom: 1px solid var(--gray-light); }
