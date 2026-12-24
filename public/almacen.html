@@ -7,15 +7,12 @@
     <title>PWA Proveedor</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="manifest" href="manifest.json">
-    <link rel="stylesheet" href="styles-almacen.css?v=5">
+    <link rel="stylesheet" href="styles-almacen.css?v=6">
 </head>
 <body>
     <div id="loginContainer" class="login-container">
         <div class="auth-card">
-            <div class="auth-header">
-                <h1><i class="fas fa-user-shield"></i> Acceso Proveedor</h1>
-                <p>Sistema de gestión de productos y tiendas</p>
-            </div>
+            <div class="auth-header"><h1><i class="fas fa-user-shield"></i> Acceso Proveedor</h1><p>Sistema de gestión de productos y tiendas</p></div>
             <div id="loginError" class="error-message"></div>
             <form id="loginForm" class="auth-form">
                 <div class="form-group"><label for="loginUsername"><i class="fas fa-user"></i> Usuario</label><input type="text" id="loginUsername" required placeholder="Ingresa tu usuario"></div>
@@ -27,13 +24,8 @@
 
     <div id="dashboard" class="dashboard-container" style="display: none;">
         <header class="dashboard-header">
-            <div class="header-left">
-                <h1><i class="fas fa-truck"></i> Panel de Proveedor</h1>
-                <div id="status" class="status-badge online"><i class="fas fa-wifi"></i> <span>Conectado</span></div>
-            </div>
-            <div class="header-right">
-                <button id="logoutBtn" class="btn-logout"><i class="fas fa-sign-out-alt"></i> Cerrar Sesión</button>
-            </div>
+            <div class="header-left"><h1><i class="fas fa-truck"></i> Panel de Proveedor</h1><div id="status" class="status-badge online"><i class="fas fa-wifi"></i> <span>Conectado</span></div></div>
+            <div class="header-right"><button id="logoutBtn" class="btn-logout"><i class="fas fa-sign-out-alt"></i> Cerrar Sesión</button></div>
         </header>
         <nav class="breadcrumb" id="breadcrumb"><span class="breadcrumb-item active">Inicio</span></nav>
         <main class="main-content" id="mainContent"></main>
@@ -44,7 +36,7 @@
                 <div class="modal-header"><h2><i class="fas fa-store"></i> Nueva Tienda</h2><button class="close-modal">&times;</button></div>
                 <div id="storeError" class="error-message"></div>
                 <form id="storeForm">
-                    <div class="form-group"><label>Nombre de la Tienda</label><input type="text" id="storeName" required></div>
+                    <div class="form-group"><label>Nombre</label><input type="text" id="storeName" required></div>
                     <div class="form-group"><label>Usuario</label><input type="text" id="storeUsername" required></div>
                     <div class="form-group"><label>Contraseña</label><input type="password" id="storePassword" required></div>
                     <div class="form-group"><label>Confirmar Contraseña</label><input type="password" id="storeConfirmPassword" required></div>
@@ -64,7 +56,8 @@
                     <div class="form-group"><label>Usuario</label><input type="text" id="editStoreUsername" required></div>
                     <div class="form-group"><label>Nueva Contraseña (opcional)</label><input type="password" id="editStorePassword" placeholder="Dejar vacío para mantener"></div>
                     <div class="form-group"><label><input type="checkbox" id="editStoreActiva"> Tienda Activa</label></div>
-                    <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Guardar Cambios</button>
+                    <div class="form-group"><label>Deuda ($)</label><input type="number" step="0.01" id="editStoreDeuda"></div>
+                    <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Guardar</button>
                 </form>
             </div>
         </div>
@@ -78,15 +71,17 @@
                     <input type="hidden" id="productCategoria">
                     <div class="form-group"><label>Nombre</label><input type="text" id="nombre" required></div>
                     <div class="form-group"><label>Descripción</label><textarea id="descripcion" required></textarea></div>
-                    <div class="form-group"><label>Precio ($)</label><input type="number" id="precio" step="0.01" required></div>
+                    <div class="form-row">
+                        <div class="form-group"><label>Precio Compra ($)</label><input type="number" id="precioCompra" step="0.01" required></div>
+                        <div class="form-group"><label>Precio Tienda ($)</label><input type="number" id="precioTienda" step="0.01" required></div>
+                        <div class="form-group"><label>Precio Venta ($)</label><input type="number" id="precioVenta" step="0.01" required></div>
+                    </div>
                     <div class="form-group"><label>Cantidad</label><input type="number" id="cantidad" required></div>
                     <div class="form-group"><label>Unidad</label>
                         <select id="unidad" required>
-                            <option value="">Seleccionar</option>
-                            <option value="kg">Kilogramos (kg)</option><option value="g">Gramos (g)</option>
-                            <option value="l">Litros (l)</option><option value="ml">Mililitros (ml)</option>
-                            <option value="unidad">Unidad</option><option value="docena">Docena</option>
-                            <option value="caja">Caja</option><option value="paquete">Paquete</option>
+                            <option value="">Seleccionar</option><option value="kg">kg</option><option value="g">g</option>
+                            <option value="l">l</option><option value="ml">ml</option><option value="unidad">unidad</option>
+                            <option value="docena">docena</option><option value="caja">caja</option><option value="paquete">paquete</option>
                         </select>
                     </div>
                     <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Guardar Producto</button>
@@ -103,14 +98,16 @@
                     <input type="hidden" id="editProductId">
                     <div class="form-group"><label>Nombre</label><input type="text" id="editNombre" required></div>
                     <div class="form-group"><label>Descripción</label><textarea id="editDescripcion"></textarea></div>
-                    <div class="form-group"><label>Precio ($)</label><input type="number" id="editPrecio" step="0.01" required></div>
+                    <div class="form-row">
+                        <div class="form-group"><label>Precio Compra ($)</label><input type="number" id="editPrecioCompra" step="0.01" required></div>
+                        <div class="form-group"><label>Precio Tienda ($)</label><input type="number" id="editPrecioTienda" step="0.01" required></div>
+                        <div class="form-group"><label>Precio Venta ($)</label><input type="number" id="editPrecioVenta" step="0.01" required></div>
+                    </div>
                     <div class="form-group"><label>Cantidad</label><input type="number" id="editCantidad" required></div>
                     <div class="form-group"><label>Unidad</label>
                         <select id="editUnidad" required>
-                            <option value="kg">kg</option><option value="g">g</option>
-                            <option value="l">l</option><option value="ml">ml</option>
-                            <option value="unidad">unidad</option><option value="docena">docena</option>
-                            <option value="caja">caja</option><option value="paquete">paquete</option>
+                            <option value="kg">kg</option><option value="g">g</option><option value="l">l</option><option value="ml">ml</option>
+                            <option value="unidad">unidad</option><option value="docena">docena</option><option value="caja">caja</option><option value="paquete">paquete</option>
                         </select>
                     </div>
                     <div class="form-group"><label>Categoría</label><select id="editCategoria" required></select></div>
@@ -129,15 +126,12 @@
                     <p><strong>Estado:</strong> <span id="requestStatus" class="request-status"></span></p>
                 </div>
                 <div id="requestProductsList" style="margin-bottom:15px;max-height:250px;overflow-y:auto;"></div>
-                <div class="form-group"><label>Comentarios / Respuesta</label><textarea id="requestComments"></textarea></div>
-                <div id="modifyReasonGroup" class="form-group" style="display:none;">
-                    <label><i class="fas fa-question-circle"></i> Explicación de la modificación</label>
-                    <textarea id="modifyReason"></textarea>
-                </div>
+                <div class="form-group"><label>Comentarios</label><textarea id="requestComments"></textarea></div>
+                <div id="modifyReasonGroup" class="form-group" style="display:none;"><label>Explicación de la modificación</label><textarea id="modifyReason"></textarea></div>
                 <div id="requestActionButtons" style="display:flex;gap:10px;flex-wrap:wrap;">
-                    <button class="btn-primary" style="background:#10b981;flex:1;" onclick="window.acceptRequest()"><i class="fas fa-check"></i> Aceptar</button>
-                    <button class="btn-primary" style="background:#3b82f6;flex:1;" onclick="window.showModifyReason()"><i class="fas fa-edit"></i> Modificar</button>
-                    <button class="btn-primary" style="background:#ef4444;flex:1;" onclick="window.rejectRequest()"><i class="fas fa-times"></i> Rechazar</button>
+                    <button class="btn-primary" style="background:#10b981;flex:1;" onclick="window.acceptRequest()">Aceptar</button>
+                    <button class="btn-primary" style="background:#3b82f6;flex:1;" onclick="window.showModifyReason()">Modificar</button>
+                    <button class="btn-primary" style="background:#ef4444;flex:1;" onclick="window.rejectRequest()">Rechazar</button>
                 </div>
             </div>
         </div>
@@ -148,25 +142,25 @@
                 <div class="modal-header"><h2><i class="fas fa-tag"></i> Nueva Categoría</h2><button class="close-modal">&times;</button></div>
                 <div id="categoryError" class="error-message"></div>
                 <form id="categoryForm">
-                    <div class="form-group"><label>Nombre de Categoría</label><input type="text" id="catNombre" required placeholder="Ej: Bebidas"></div>
-                    <div class="form-group"><label>Ícono (FontAwesome)</label>
-                        <select id="catIcono">
-                            <option value="fa-tag">Etiqueta</option>
-                            <option value="fa-cookie-bite">Galleta</option>
-                            <option value="fa-utensils">Cubiertos</option>
-                            <option value="fa-home">Hogar</option>
-                            <option value="fa-wine-bottle">Bebida</option>
-                            <option value="fa-apple-alt">Fruta</option>
-                            <option value="fa-box">Caja</option>
-                        </select>
+                    <div class="form-group"><label>Nombre</label><input type="text" id="catNombre" required></div>
+                    <div class="form-group"><label>Ícono</label>
+                        <select id="catIcono"><option value="fa-tag">Etiqueta</option><option value="fa-cookie-bite">Galleta</option><option value="fa-utensils">Cubiertos</option><option value="fa-home">Hogar</option><option value="fa-wine-bottle">Bebida</option><option value="fa-apple-alt">Fruta</option><option value="fa-box">Caja</option></select>
                     </div>
-                    <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Crear Categoría</button>
+                    <button type="submit" class="btn-primary">Crear</button>
                 </form>
+            </div>
+        </div>
+
+        <!-- Modal Detalle de Informe -->
+        <div id="reportDetailModal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header"><h2><i class="fas fa-file-alt"></i> Detalle de Informe</h2><button class="close-modal">&times;</button></div>
+                <div id="reportDetailContent"></div>
             </div>
         </div>
 
         <button id="installBtn" class="btn-install" style="display: none;"><i class="fas fa-download"></i> Instalar App</button>
     </div>
-    <script src="app-almacen.js?v=5"></script>
+    <script src="app-almacen.js?v=6"></script>
 </body>
 </html>
